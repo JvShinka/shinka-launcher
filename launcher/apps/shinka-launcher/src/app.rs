@@ -1424,7 +1424,7 @@ impl App {
                 let own = self.own.as_ref().map(|o| o.root.clone());
                 self.spawn("update", move || {
                     let client = &larp_launcher::updater::WinHttpClient;
-                    let found = own.map_or(Ok(Update::Unset), |root| update::look(&root, env!("CARGO_PKG_VERSION"), client));
+                    let found = update::look(own.as_deref(), env!("CARGO_PKG_VERSION"), client);
                     Done::Update(found.map_err(|e| format!("{e:#}")))
                 });
             }

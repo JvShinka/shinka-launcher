@@ -629,8 +629,8 @@ fn the_top_preset_comes_with_the_tip_about_dlss_5() {
 fn looking_for_updates_never_mentions_the_original_launcher() {
     let mut b = bench(true);
     b.app.go(Page::Home);
-    b.click(Act::CheckUpdates);
-    assert_eq!(b.app.update, Some(Update::Unset));
+    // The lookup itself goes to the network and is tested with a fake one in core::update.
+    assert_eq!(crate::core::update::HOME, "JvShinka/shinka-launcher");
     let page = "https://github.com/alguem/shinka/releases/tag/v1.5.0".to_owned();
     b.app.update = Some(Update::New { version: "1.5.0".into(), page: page.clone() });
     assert_eq!(b.click(Act::Web(page.clone())), Some(Effect::Web(page)));

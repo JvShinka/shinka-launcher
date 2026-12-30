@@ -11,6 +11,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Where new versions of Shinka are published, for a package that names no other place.
+pub const HOME: &str = "JvShinka/shinka-launcher";
+
 /// What an update replaced, until the next one.
 const BEFORE: &str = "versao-anterior";
 
@@ -40,16 +43,13 @@ pub(super) fn waiting(mine: &Package) -> Option<(PathBuf, Package)> {
     newer.then_some((dir, new))
 }
 
-/// Looks in the folder of updates first. Without one, asks the repository.
-pub fn look(root: &Path, version: &str, client: &dyn HttpClient) -> Result<Update> {
-    let mine = own::package(root)?;
-    if let Some((_, new)) = waiting(&mine) {
+/// Looks in the folder of updates first. With nothing waiting there, asks the repository.
+pub fn look(root: Option<&Path>, version: &str, client: &dyn HttpClient) -> Result<Update> {
+    let mine = root.and_then(|r| own::package(r).ok());
+    if let Some((_, new)) = mine.as_ref().and_then(waiting) {
         return Ok(Update::Ready(new.version));
     }
-    if Path::new(&mine.updates).is_absolute() {
-        return Ok(Update::Latest);
-    }
-    check(own::repository(root).as_deref(), version, client)
+    check(Some(root.and_then(own::repository).as_deref().unwrap_or(HOME)), version, client)
 }
 
 pub(super) fn hash(path: &Path) -> Result<String> {
@@ -181,7 +181,7 @@ mod tests {
     fn a_local_package_is_found_installed_and_the_old_files_stay_aside() {
         let dir = tempfile::tempdir().unwrap();
         let (mine, _) = folders(dir.path());
-        let look = || look(&mine, "1.4.0", &Net(NEW)).unwrap();
+        let look = || look(Some(&mine), "1.4.0", &Net("[]")).unwrap();
         assert_eq!(look(), Update::Ready("1.4.0".into()));
         let permit = guard::permit_in(&dir.path().join("estado"), &mine, true).unwrap();
         // A program that is open can still be replaced.
@@ -217,7 +217,7 @@ mod tests {
     struct Net(&'static str);
     impl HttpClient for Net {
         fn get_bytes(&self, url: &str, _: usize) -> Result<Vec<u8>> {
-            assert_eq!(url, "https://api.github.com/repos/alguem/shinka/releases");
+            assert!([HOME, "alguem/shinka"].iter().any(|r| url == format!("https://api.github.com/repos/{r}/releases")), "{url}");
             anyhow::ensure!(!self.0.is_empty(), "HTTP 404");
             Ok(self.0.into())
         }
@@ -232,6 +232,15 @@ mod tests {
         assert_eq!(ask(NEW, "1.5.0").unwrap(), Update::Latest);
         assert_eq!(ask("[]", "1.4.0").unwrap(), Update::Latest);
         assert!(ask("", "1.4.0").is_err());
+    }
+
+    #[test]
+    fn with_nothing_waiting_the_releases_are_asked_even_without_a_package() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_, next) = folders(dir.path());
+        for root in [None, Some(dir.path()), Some(next.as_path())] {
+            assert!(matches!(look(root, "1.4.0", &Net(NEW)).unwrap(), Update::New { .. }), "{root:?}");
+        }
     }
 
     #[test]

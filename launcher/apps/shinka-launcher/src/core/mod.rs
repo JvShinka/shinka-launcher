@@ -1,6 +1,6 @@
 //! Everything that is not presentation: settings model, services and safety rules.
 /// The version people see. Cargo's has a third number.
-pub const VERSION: &str = "1.4.2";
+pub const VERSION: &str = "1.4.3";
 
 pub mod chipset;
 pub mod boost;
