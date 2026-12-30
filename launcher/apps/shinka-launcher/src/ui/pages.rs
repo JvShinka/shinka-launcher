@@ -1033,7 +1033,8 @@ fn install(app: &App, c: &mut Canvas, a: Rect) -> f32 {
             others.push(p.clone());
         }
     }
-    others.retain(|p| app.root.as_ref().is_none_or(|r| !crate::core::prefs::same(r, p)));
+    // A folder that was moved or deleted is not offered again.
+    others.retain(|p| p.is_dir() && app.root.as_ref().is_none_or(|r| !crate::core::prefs::same(r, p)));
     if !others.is_empty() {
         c.text("Outras instalações encontradas", a.x, y, HEAD, TEXT);
         y += 36.0;

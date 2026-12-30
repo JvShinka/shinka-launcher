@@ -29,4 +29,4 @@ Projeto independente, sem vínculo com os donos de qualquer jogo, console ou mar
 
 ## Pouca memória
 
-Com a variável de ambiente `SHINKA_RENDERER=soft` a janela é desenhada pelo processador. Em um teste caiu de cerca de 135 MB para 75 MB de RAM. A fluidez nesse modo não foi medida.
+Com a variável de ambiente `SHINKA_RENDERER=soft` a janela é desenhada pelo processador. Em um teste na versão 1.4.1 caiu de cerca de 135 MB para 75 MB de RAM. A fluidez nesse modo não foi medida.

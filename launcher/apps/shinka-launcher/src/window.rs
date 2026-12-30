@@ -1030,6 +1030,11 @@ pub fn run() -> Result<()> {
     Ok(())
 }
 
+/// Gives unused pages back to Windows. They return on their own if touched again.
+fn trim() {
+    let _ = unsafe { windows::Win32::System::ProcessStatus::K32EmptyWorkingSet(GetCurrentProcess()) };
+}
+
 /// Runs the window until it closes. Returns the program to open next, after an update.
 fn events() -> Result<Option<PathBuf>> {
     let state = state_dir()?;
@@ -1049,6 +1054,7 @@ fn events() -> Result<Option<PathBuf>> {
     let view = Rc::new(RefCell::new(view));
     VIEW.with_borrow_mut(|v| *v = Rc::downgrade(&view));
     let mut dirty = true;
+    let mut trimmed = false;
     'events: loop {
         let mut msg = MSG::default();
         unsafe {
@@ -1132,8 +1138,18 @@ fn events() -> Result<Option<PathBuf>> {
         dirty |= v.tend();
         let visible = v.render(dirty);
         dirty = !visible;
+        // Minimized, usually while the game runs: the card's surfaces and driver memory are given
+        // back. The next visible frame makes them again.
+        if unsafe { IsIconic(hwnd) }.as_bool() && v.opening.is_none() && v.surface.chain.take().is_some() {
+            trim();
+        }
         if visible && !v.animating && v.opening.is_none() && !RESIZING.get() {
             v.rest();
+        }
+        // Once, when the start is over: what only the start used leaves physical memory.
+        if !trimmed && !v.animating && v.opening.is_none() && v.app.born.elapsed().as_secs() >= 5 {
+            trim();
+            trimmed = true;
         }
         let cursor = v.app.cursor();
         if CURSOR.replace(cursor) != cursor && v.app.pointer_inside() {
@@ -1151,6 +1167,7 @@ fn events() -> Result<Option<PathBuf>> {
         } else {
             v.app.next_timer().map_or(u32::MAX, |d| d.as_millis() as u32 + 1)
         };
+        let wait = if trimmed { wait } else { wait.min(1000) };
         drop(v);
         if QUEUE.with_borrow(VecDeque::is_empty) {
             unsafe { MsgWaitForMultipleObjectsEx(None, wait, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
