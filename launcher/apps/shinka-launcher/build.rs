@@ -3,7 +3,7 @@ use std::{env, fs, path::PathBuf, process::Command};
 
 const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0" xmlns:asmv3="urn:schemas-microsoft-com:asm.v3">
-  <assemblyIdentity version="1.4.3.0" processorArchitecture="amd64" name="Shinka.Launcher" type="win32"/>
+  <assemblyIdentity version="1.4.5.0" processorArchitecture="amd64" name="Shinka.Launcher" type="win32"/>
   <description>Shinka Launcher</description>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges>
     <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
@@ -18,8 +18,8 @@ const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?
 const RC: &str = r#"1 24 "shinka.manifest"
 1 ICON "shinka.ico"
 1 VERSIONINFO
-FILEVERSION 1,4,3,0
-PRODUCTVERSION 1,4,3,0
+FILEVERSION 1,4,5,0
+PRODUCTVERSION 1,4,5,0
 FILEFLAGSMASK 0x3f
 FILEFLAGS 0x0
 FILEOS 0x40004
@@ -32,12 +32,12 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "Shinka Launcher\0"
       VALUE "FileDescription", "Shinka Launcher\0"
-      VALUE "FileVersion", "1.4.3.0\0"
+      VALUE "FileVersion", "1.4.5.0\0"
       VALUE "InternalName", "ShinkaLauncher\0"
       VALUE "LegalCopyright", "GPL-3.0. Based on LarpMoreBetter.\0"
       VALUE "OriginalFilename", "ShinkaLauncher.exe\0"
       VALUE "ProductName", "Shinka Launcher\0"
-      VALUE "ProductVersion", "1.4.3\0"
+      VALUE "ProductVersion", "1.4.5\0"
     END
   END
   BLOCK "VarFileInfo"

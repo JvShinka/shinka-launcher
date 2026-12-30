@@ -13,6 +13,8 @@ pub enum Level {
 }
 
 pub struct Line {
+    /// Which check this is, to know how to solve it.
+    pub id: String,
     pub level: Level,
     pub title: String,
     pub detail: String,
@@ -47,13 +49,13 @@ pub fn lines(report: &HealthReport, guardrails: &[Guardrail], developer: Option<
         .filter(|(_, id, ..)| !seen.contains(id) && { seen.push(*id); true })
         .map(|(level, id, title, detail)| {
             let (title, detail) = plain(id, level, title).map_or((title.clone(), detail.clone()), |(t, d)| (t.into(), d.into()));
-            Line { level, title, detail }
+            Line { id: id.clone(), level, title, detail }
         })
         .collect();
     match developer {
-        Some(true) => out.push(Line { level: Level::Fine, title: DEVELOPER_ON.into(), detail: "O jogo pode poupar trabalho do processador.".into() }),
+        Some(true) => out.push(Line { id: String::new(), level: Level::Fine, title: DEVELOPER_ON.into(), detail: "O jogo pode poupar trabalho do processador.".into() }),
         Some(false) => {}
-        None => out.push(Line { level: Level::Tip, title: "Modo de desenvolvedor não pôde ser lido".into(), detail: "O Windows não respondeu. Isso não impede de jogar.".into() }),
+        None => out.push(Line { id: String::new(), level: Level::Tip, title: "Modo de desenvolvedor não pôde ser lido".into(), detail: "O Windows não respondeu. Isso não impede de jogar.".into() }),
     }
     out.sort_by_key(|l| l.level);
     out
@@ -75,7 +77,7 @@ fn plain(id: &str, level: Level, original: &str) -> Option<(&'static str, &'stat
         "windows.power_plan" => ("Windows em modo de economia", "Isso tira quadros. Use Equilibrado ou Alto desempenho."),
         "config.ignored_env_ini" => ("O arquivo env.ini não é usado", "As configurações vêm só do lmb.toml."),
         "game.files" if fine => ("Arquivos do jogo no lugar", "A pasta de origem tem tudo o que o jogo precisa."),
-        "rt_gi_ultra" => ("Iluminação ultra pode passar da memória da placa", "Desligue a Iluminação global ultra, na página Experimental."),
+        "rt_gi_ultra" => ("Iluminação ultra pode passar da memória da placa", "A Iluminação global ultra está ligada (o ajuste Ultra liga) e esta placa tem menos de 12 GB."),
         "shader_replace.missing" => ("Substituição de shaders sem arquivos", "Volte a opção para Automático, na página Inicialização."),
         "graphics.tree_tessellation" => ("Tesselação das árvores ligada", "Custa muitos quadros. Desligue em Gráficos, Cenário."),
         _ => return None,

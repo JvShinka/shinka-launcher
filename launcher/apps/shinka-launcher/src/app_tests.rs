@@ -1205,3 +1205,15 @@ fn developer_mode_turned_on_with_the_window_open_is_noticed() {
     b.app.developer_mode_is(None);
     assert!(b.app.health.is_some());
 }
+
+#[test]
+fn a_warning_about_a_setting_is_solved_by_its_button() {
+    let mut b = bench(true);
+    let row = index("rt_gi_ultra").unwrap();
+    b.app.act(Act::Fix(Fix::Set("rt_gi_ultra", "on")));
+    b.draw();
+    assert_eq!((b.app.value(row).as_str(), b.app.settings.as_ref().unwrap().dirty()), ("on", false));
+    b.app.act(Act::Fix(Fix::Set("rt_gi_ultra", "off")));
+    b.draw();
+    assert_eq!((b.app.value(row).as_str(), b.app.settings.as_ref().unwrap().dirty()), ("off", false));
+}

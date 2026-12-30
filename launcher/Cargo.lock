@@ -818,7 +818,7 @@ dependencies = [
 
 [[package]]
 name = "shinka-launcher"
-version = "1.4.3"
+version = "1.4.5"
 dependencies = [
  "anyhow",
  "larp-launcher",

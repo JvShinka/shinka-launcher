@@ -163,6 +163,14 @@ impl Place {
 }
 
 /// Everything the interface can ask for.
+/// How a warning is solved from its own button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fix {
+    /// Changes one setting and saves it.
+    Set(&'static str, &'static str),
+    System(&'static str),
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Act {
     Go(Page),
@@ -174,6 +182,8 @@ pub enum Act {
     Topic(Topic),
     /// The checks of this PC, in a box.
     Health,
+    /// Solves a warning.
+    Fix(Fix),
     Search,
     ClearSearch,
     Inspect(usize),
@@ -232,8 +242,8 @@ pub enum Act {
     PlayOpening,
     /// Dismisses the changes suggested now.
     Ignore,
-    /// Dismisses the warnings of the last check. Problems are always shown.
-    IgnoreChecks,
+    /// Dismisses one warning of the check, by its title. Problems are always shown.
+    IgnoreCheck(String),
     Unignore,
     /// A performance switch, by its place in `BOOSTS`.
     Boost(usize),
@@ -273,6 +283,8 @@ pub enum Part {
 /// Work only the window can do.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
+    /// A page of the Windows settings, or one of its own windows. Only fixed names.
+    System(&'static str),
     PickFolder,
     PickShaders,
     PickTools,
@@ -1147,6 +1159,20 @@ impl App {
                 self.topic = topic;
             }
             Act::Health => self.dialog = Some(Dialog::Health),
+            Act::Fix(Fix::System(name)) => return Some(Effect::System(name)),
+            Act::Fix(Fix::Set(key, value)) if !locked => {
+                let blocks = self.blocks();
+                if !blocks.is_empty() {
+                    self.dialog = Some(Dialog::Blocked(blocks));
+                } else if self.settings.as_ref().is_some_and(Settings::dirty) {
+                    self.say(Tone::Bad, "Salve ou descarte as mudanças pendentes antes.");
+                } else if let Some(row) = catalog::index(key)
+                    && self.set(row, value)
+                    && self.settings.as_ref().is_some_and(Settings::dirty)
+                {
+                    self.save(format!("Shinka: {key}"), Purpose::Edit(1));
+                }
+            }
             Act::Search => {
                 self.typing = Some(Typing::Search);
                 self.pointer.focus = Some(Act::Search);
@@ -1389,13 +1415,10 @@ impl App {
                     self.say(Tone::Good, "Aviso ignorado. A sugestão continua em Otimizar.");
                 }
             }
-            Act::IgnoreChecks => {
-                if let Some(Ok(lines)) = self.health_lines() {
-                    let new = lines.into_iter().filter(|l| l.level == health::Level::Warning).map(|l| check_id(&l.title));
-                    self.prefs.ignored.extend(new);
-                    self.store_prefs();
-                    self.say(Tone::Good, "Aviso ignorado. Ele continua em Ver conferência.");
-                }
+            Act::IgnoreCheck(title) => {
+                self.prefs.ignored.push(check_id(&title));
+                self.store_prefs();
+                self.say(Tone::Good, "Aviso ignorado. Ele continua em Ver conferência.");
             }
             Act::Unignore => {
                 self.prefs.ignored.clear();

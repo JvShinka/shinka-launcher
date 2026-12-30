@@ -908,6 +908,11 @@ impl View {
                     self.app.say(Tone::Bad, format!("{e:#}"));
                 }
             }
+            Effect::System(name) => {
+                if unsafe { ShellExecuteW(Some(self.surface.hwnd), w!("open"), &HSTRING::from(name), None, None, SW_SHOW) }.0 as usize <= 32 {
+                    self.app.say(Tone::Bad, "O Windows não abriu essa tela.");
+                }
+            }
             Effect::Web(url) => {
                 let shown = crate::core::components::official(&url)
                     && unsafe { ShellExecuteW(Some(self.surface.hwnd), w!("open"), &HSTRING::from(url.as_str()), None, None, SW_SHOW) }.0 as usize > 32;

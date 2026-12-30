@@ -10,7 +10,7 @@ use super::{
     widgets::{self, Look, Tint, badge, card, card_around, disabled, icon_button, lamp, meter, panel, ring_meter},
 };
 use crate::{
-    app::{Act, App, Page, check_id, plural},
+    app::{Act, Fix, App, Page, check_id, plural},
     core::{
         catalog::{ROWS, index},
         guard::Block,
@@ -405,14 +405,35 @@ struct Notice {
     skip: Option<Act>,
 }
 
+/// The button that solves a warning of the check, or takes to where it is solved.
+fn solution(app: &App, id: &str) -> (&'static str, Act) {
+    let system = |label, name| (label, Act::Fix(Fix::System(name)));
+    match id {
+        "rt_gi_ultra" => ("Desligar", Act::Fix(Fix::Set("rt_gi_ultra", "off"))),
+        "graphics.tree_tessellation" => ("Desligar", Act::Fix(Fix::Set("tree_tessellation", "off"))),
+        "shader_replace.missing" => ("Voltar ao automático", Act::Fix(Fix::Set("shader_replace", "auto"))),
+        "driver.nvidia" => crate::core::preflight::driver_page(0x10de).map_or(("Ver conferência", Act::Health), |url| ("Atualizar driver", Act::Web(url.into()))),
+        "windows.hags" => system("Abrir a opção", "ms-settings:display-advancedgraphics"),
+        "windows.developer_mode" => system("Abrir a opção", "ms-settings:developers"),
+        "windows.power_plan" => system("Abrir energia", "ms-settings:powersleep"),
+        "system.pagefile" => system("Ajustar memória virtual", "SystemPropertiesPerformance.exe"),
+        "config.ignored_env_ini" | "overlay.stale_mfg_unlocker" | "overlay.stale_dxgi_proxy" => {
+            app.root.clone().map_or(("Ver conferência", Act::Health), |root| ("Abrir a pasta", Act::Open(root)))
+        }
+        id if id.starts_with("game.") => ("Ver instalação", Act::Go(Page::Install)),
+        _ => ("Ver conferência", Act::Health),
+    }
+}
+
 /// Everything known to need attention, most serious first. Nothing here is guessed.
 fn notices(app: &App) -> Vec<Notice> {
     let mut out = Vec::new();
-    let checks = matches!(app.health_lines(), Some(Ok(_)));
+    let titles: Vec<String> = app.health_lines().and_then(Result::ok).into_iter().flatten().map(|l| l.title).collect();
     let mut add = |tint, title: &str, detail: &str, act: Option<(&'static str, Act)>| {
+        let from_check = titles.iter().any(|t| t == title);
         out.push(Notice { tint, title: title.into(), detail: detail.into(), skip: match &act {
             Some((_, Act::Go(Page::Optimize))) => Some(Act::Ignore),
-            Some((_, Act::Health)) if tint == Tint::Advice && checks => Some(Act::IgnoreChecks),
+            Some((_, Act::Health | Act::Fix(_) | Act::Go(Page::Install) | Act::Web(_) | Act::Open(_))) if tint == Tint::Advice && from_check => Some(Act::IgnoreCheck(title.into())),
             _ => None,
         }, act });
     };
@@ -434,20 +455,18 @@ fn notices(app: &App) -> Vec<Notice> {
     let mut calm = None;
     match &checked {
         None => {}
-        Some(Err(_)) => add(Tint::Advice, "Conferência não terminou", "O PC e o jogo não puderam ser conferidos.", Some(("Ver detalhes", Act::Health))),
+        Some(Err(_)) => add(Tint::Advice, "Conferência não terminou", "O PC e o jogo não puderam ser conferidos.", Some(("Conferir de novo", Act::Refresh))),
         Some(Ok(lines)) => {
             let bad: Vec<_> = lines.iter().filter(|l| l.level <= Level::Warning)
                 .filter(|l| l.level == Level::Problem || !app.prefs.ignored.contains(&check_id(&l.title)))
                 .collect();
-            match bad[..] {
-                [] => calm = Some(plural(lines.len(), "item conferido, nenhum problema.", "itens conferidos, nenhum problema.")),
-                [one] => add(if one.level == Level::Problem { Tint::Bad } else { Tint::Advice }, &one.title, &one.detail, Some(("Ver conferência", Act::Health))),
-                [worst, ..] => add(
-                    if worst.level == Level::Problem { Tint::Bad } else { Tint::Advice },
-                    &format!("{} pontos pedem atenção", bad.len()),
-                    &bad.iter().map(|l| l.title.as_str()).collect::<Vec<_>>().join(". "),
-                    Some(("Ver conferência", Act::Health)),
-                ),
+            if bad.is_empty() {
+                calm = Some(plural(lines.len(), "item conferido, nenhum problema.", "itens conferidos, nenhum problema."));
+            }
+            // One notice each, so every one has its own way out.
+            for line in bad {
+                let tint = if line.level == Level::Problem { Tint::Bad } else { Tint::Advice };
+                add(tint, &line.title, &line.detail, Some(solution(app, &line.id)));
             }
         }
     }
@@ -457,10 +476,10 @@ fn notices(app: &App) -> Vec<Notice> {
         add(Tint::Advice, "Gravação desativada", "Para salvar ajustes ou jogar, ligue de novo.", Some(("Liberar gravação", Act::AllowWrites)));
     }
     for block in app.activity.iter().take(2) {
-        add(Tint::Advice, block.title(), "A gravação espera até ele fechar.", None);
+        add(Tint::Advice, block.title(), "A gravação espera até ele fechar.", Some(("Já fechei, conferir", Act::Refresh)));
     }
     if app.outdated() && app.preparing.is_none() {
-        add(Tint::Advice, "O motor do Shinka mudou", "Prepare a pasta uma vez antes de jogar. Leva cerca de um minuto.", None);
+        add(Tint::Advice, "O motor do Shinka mudou", "Prepare a pasta uma vez antes de jogar. Leva cerca de um minuto.", Some(("Ir preparar", Act::Go(Page::Install))));
     }
     if app.own.as_ref().is_some_and(|o| !o.prepared || app.preparing.is_some()) {
         if app.preparing.is_some() {
@@ -499,7 +518,7 @@ fn notices(app: &App) -> Vec<Notice> {
                 let text = facts.iter().find(|(n, _)| *n == "Direct3D 12").map_or("", |(_, v)| v.as_str());
                 add(Tint::Good, "Direct3D 12 reconhecido", text, None);
             }
-            (_, Some(_)) => add(Tint::Advice, "Direct3D 12 não conferido", "A leitura da placa falhou.", Some(("Ver conferência", Act::Health))),
+            (_, Some(_)) => add(Tint::Advice, "Direct3D 12 não conferido", "A leitura da placa falhou.", Some(("Conferir de novo", Act::Refresh))),
             _ => {}
         }
     }
