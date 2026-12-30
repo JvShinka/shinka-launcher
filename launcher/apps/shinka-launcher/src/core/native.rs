@@ -1,0 +1,265 @@
+//! The second engine: the game as a Windows program made on this computer from the user's own copy
+//! (Tequila, after Hustler and Darner, all GPL-3.0-or-later). It lives in `nativo` inside Shinka's
+//! folder with its own cache and its own copy of the saves, so the classic engine never notices it.
+use super::own;
+use anyhow::{Context, Result, ensure};
+use larp_launcher::{native_setup, store};
+use larp_settings::lmb_config::LmbConfig;
+use larp_settings_core::toml::{LmbDoc, LmbValue};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+};
+
+pub const FOLDER: &str = "nativo";
+pub const STARTER: &str = "ShinkaNativo.exe";
+const GAME: &str = "game_scarlett_master.exe";
+/// The game's own identity, the name of its folder of saves in both engines.
+const TITLE: &str = "7952987A";
+
+type Lines = BTreeMap<String, String>;
+
+pub fn available(root: &Path) -> bool {
+    root.join(FOLDER).join(STARTER).is_file()
+}
+
+/// Shinka's choices in the words of the native engine. Keys it shares with the classic one go as they are.
+pub fn translate(cfg: &LmbConfig, doc: &LmbDoc) -> Lines {
+    let g = &cfg.graphics;
+    let switch = |on: bool| if on { "on" } else { "off" }.to_owned();
+    let mut out = Lines::new();
+    for (key, value) in &g.game {
+        let value = match value.as_str() {
+            "true" => "on",
+            "false" => "off",
+            v => v,
+        };
+        if value != "default" {
+            let key = if key == "soft_shadows" { "shadow_soft_shadows" } else { key };
+            out.insert(key.to_owned(), value.to_owned());
+        }
+    }
+    let mut set = |key: &str, value: String| out.insert(key.into(), value);
+    if cfg.display.resolution.contains('x') {
+        set("resolution", cfg.display.resolution.clone());
+    }
+    set("upscaler", g.upscaler.trim_end_matches("-rr").to_owned());
+    // With Ray Reconstruction on, its own mode decides the size the classic engine draws at; the native one has a single mode for both.
+    let rr = !matches!(g.rr_mode.as_str(), "off" | "default" | "");
+    set("upscaler_mode", if rr { &g.rr_mode } else { &g.upscaler_mode }.replace('-', " "));
+    if let Some((_, model)) = cfg.overrides.iter().find(|(k, _)| k.trim().eq_ignore_ascii_case("LARP_DLSS_RR_PRESET")) {
+        let model = model.trim().to_ascii_lowercase();
+        if matches!(model.as_str(), "d" | "e" | "f") {
+            set("rr_preset", model);
+        }
+    }
+    set("ray_reconstruction", switch(g.rr_mode != "off"));
+    set("beer_rr", switch(g.rr_mode != "off" && g.rt_ultra != "off"));
+    set("frame_generation", g.frame_generation.clone());
+    if matches!(g.frame_generator.as_str(), "dlss" | "fsr" | "xess") {
+        set("frame_generator", g.frame_generator.clone());
+    }
+    set("reflex", g.reflex.clone());
+    set("depth_of_field", switch(g.depth_of_field));
+    set("vignette", switch(g.vignette));
+    set("heat_haze", switch(g.heatwave));
+    set("rain_fix", switch(g.rain_fix));
+    if let Some(n) = doc.get("graphics", "sharpening").and_then(LmbValue::scalar_text).and_then(|t| t.parse::<f64>().ok()) {
+        set("upscaler_sharpening", if n < 0.05 { "off".into() } else { format!("{n:.1}") });
+    }
+    set("tree_tessellation_enabled", switch(g.tree_tessellation_enabled));
+    if matches!(g.dlss_preset.as_str(), "j" | "k" | "l" | "m") {
+        set("dlss_preset", g.dlss_preset.clone());
+    }
+    // Said outright, so a lower cap of the game's own never holds the frames back.
+    set("frame_rate", if matches!(cfg.display.frame_rate, 80 | 100 | 120 | 144) { cfg.display.frame_rate.to_string() } else { "60".into() });
+    out
+}
+
+fn parse(text: &str) -> Lines {
+    text.lines().filter_map(|l| l.split_once('=')).map(|(k, v)| (k.trim().to_owned(), v.trim().to_owned())).collect()
+}
+
+/// The new text of settings.ini. Only what changed in Shinka since the last start is written,
+/// so what was chosen in the game's own menu stays.
+fn merged(ini: &str, before: &Lines, now: &Lines) -> String {
+    let changed: Lines = now.iter().filter(|(k, v)| before.get(*k) != Some(*v)).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let key = |l: &str| l.split_once('=').map(|(k, _)| k.trim().to_owned());
+    let mut out: Vec<String> = ini.lines().filter(|l| key(l).is_none_or(|k| !changed.contains_key(&k))).map(str::to_owned).collect();
+    out.extend(changed.iter().map(|(k, v)| format!("{k} = {v}")));
+    out.join("\r\n") + "\r\n"
+}
+
+/// Writes beside the file first, so an interrupted start never leaves half of it.
+fn put(path: &Path, text: &str) -> Result<()> {
+    let part = path.with_extension("part");
+    fs::write(&part, text).and_then(|()| fs::rename(&part, path)).with_context(|| format!("{} não pôde ser gravado", path.display()))
+}
+
+fn read(path: &Path) -> Result<String> {
+    match fs::read_to_string(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        other => other.with_context(|| format!("{} não pôde ser lido", path.display())),
+    }
+}
+
+/// The folder of the native engine's saves and settings, ready to be used.
+fn data(root: &Path, cfg: &LmbConfig, doc: &LmbDoc) -> Result<PathBuf> {
+    let data = root.join(FOLDER).join("dados");
+    let title = data.join(TITLE);
+    let own = root.join("data").join(TITLE);
+    if !title.exists() {
+        let part = data.join("copiando");
+        if part.exists() {
+            fs::remove_dir_all(&part)?;
+        }
+        fs::create_dir_all(&part)?;
+        for folder in ["saves", "storage"].iter().filter(|f| own.join(f).is_dir()) {
+            own::copy_checked(&own.join(folder), &part.join(folder))?;
+        }
+        fs::rename(&part, &title)?;
+        println!("Jogos salvos copiados para o render nativo. Os originais não mudaram.");
+    }
+    let (ini, last) = (title.join("settings.ini"), title.join("shinka-ultimo.txt"));
+    let now = translate(cfg, doc);
+    let before = parse(&read(&last)?);
+    if before != now {
+        put(&ini, &merged(&read(&ini)?, &before, &now))?;
+        put(&last, &(now.iter().map(|(k, v)| format!("{k} = {v}")).collect::<Vec<_>>().join("\r\n") + "\r\n"))?;
+    }
+    let keys = title.join("controls.ini");
+    if !keys.exists() {
+        let c = &cfg.controls;
+        let centre = doc.get("controls", "vehicle_auto_center").and_then(LmbValue::scalar_text).unwrap_or_else(|| "auto".into());
+        put(&keys, &format!("sensitivity = {}\r\ninvert_y = {}\r\nkeyboard_driving = {}\r\nvehicle_auto_center = {centre}\r\n", c.sensitivity, u8::from(c.invert_y), u8::from(c.keyboard_driving)))?;
+    }
+    Ok(data)
+}
+
+/// Everything the starter needs, without starting it.
+pub fn command(root: &Path) -> Result<Command> {
+    let folder = root.join(FOLDER);
+    let starter = folder.join(STARTER);
+    ensure!(starter.is_file(), "O render nativo não está nesta pasta do Shinka");
+    let cfg = store::load_lmb(root)?;
+    let doc = LmbDoc::parse(&read(&root.join("lmb.toml"))?);
+    let source = native_setup::recorded_source(root).context("A pasta do jogo de origem não é conhecida")?;
+    let game = source.join(GAME);
+    ensure!(game.is_file(), "{} não foi encontrado", game.display());
+    let data = data(root, &cfg, &doc)?;
+    let (cache, logs) = (folder.join("cache"), root.join("logs"));
+    fs::create_dir_all(&cache)?;
+    fs::create_dir_all(&logs)?;
+    let mut cmd = Command::new(starter);
+    for (name, _) in std::env::vars_os() {
+        if name.to_string_lossy().to_ascii_uppercase().starts_with("LARP_") {
+            cmd.env_remove(name);
+        }
+    }
+    // The size of the picture is only heard at the start. Unsaid, the game draws for 3840x2160 whatever the monitor is.
+    if let Some(size) = larp_launcher::frontier::effective_resolution(&cfg, &larp_launcher::discover::hardware()) {
+        cmd.env("LARP_RESOLUTION", size);
+    }
+    let bin = root.join("bin");
+    cmd.current_dir(&folder)
+        .arg("run")
+        .arg(&game)
+        .args(["--execute", "--console", "series-x"])
+        .stdin(Stdio::null())
+        .env("LARP_ENGINE", "native")
+        .env("SHINKA_NATIVE_ONLY", "1")
+        .env("LARP_LOG", "info")
+        .env("NO_COLOR", "1")
+        .env("LARP_GAME_DIR", &source)
+        .env("LARP_DATA_DIR", data)
+        .env("LARP_CACHE_DIR", cache)
+        .env("LARP_LOG_FILE", logs.join("nativo.log"))
+        .env("LARP_MNK_BINDINGS", folder.join("bindings.ini"))
+        .env("LARP_DLSS_PATH", bin.join("streamline"))
+        .env("LARP_STREAMLINE_DIR", bin.join("streamline"))
+        .env("LARP_FSR_PATH", bin.join("fsr"))
+        .env("LARP_XESS_PATH", bin.join("xess"))
+        .env("LARP_RT", "hardware")
+        .env("LARP_WEATHER_FIX", if cfg.graphics.weather_fix { "1" } else { "0" });
+    Ok(cmd)
+}
+
+/// Runs the game with the native engine and stays until it closes.
+pub fn run(root: &Path) -> Result<i32> {
+    println!("Motor: render nativo");
+    let status = command(root)?.status().context("O render nativo não pôde ser aberto")?;
+    Ok(status.code().unwrap_or(-1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::fixture;
+
+    fn said(text: &str) -> Lines {
+        let doc = LmbDoc::parse(text);
+        translate(&LmbConfig::from_document(doc.clone()), &doc)
+    }
+
+    #[test]
+    fn the_choices_of_shinka_reach_the_native_engine_in_its_words() {
+        let got = said("[display]\nresolution = \"2560x1440\"\n[graphics]\nupscaler = \"dlss\"\nupscaler_mode = \"ultra-quality\"\nrr_mode = \"quality\"\nray_reconstruction = true\nrt_ultra = \"rr\"\nfg_backend = \"dlss_streamline\"\nfg_multiplier = \"2x\"\nlatency_mode = \"reflex_boost\"\ndepth_of_field = false\nsharpening = 0.2\nsoft_shadows = \"high\"\n");
+        for (key, value) in [("resolution", "2560x1440"), ("upscaler", "dlss"), ("upscaler_mode", "quality"), ("ray_reconstruction", "on"), ("beer_rr", "on"), ("depth_of_field", "off"), ("frame_rate", "60"), ("frame_generation", "2x"), ("reflex", "boost"), ("upscaler_sharpening", "0.2"), ("shadow_soft_shadows", "high")] {
+            assert_eq!(got.get(key).map(String::as_str), Some(value), "{key}: {got:#?}");
+        }
+        assert!(got.values().all(|v| v != "true" && v != "false" && v != "default"), "{got:#?}");
+    }
+
+    /// Only reads. Skipped on computers without the installation.
+    #[test]
+    fn the_real_settings_can_be_said_to_the_native_engine() {
+        let Some(root) = fixture::real_install() else { return };
+        let got = translate(&store::load_lmb(&root).unwrap(), &LmbDoc::parse(&read(&root.join("lmb.toml")).unwrap()));
+        got.iter().for_each(|(k, v)| println!("NATIVO {k} = {v}"));
+        assert!(["off", "dlss", "fsr", "xess"].contains(&&*got["upscaler"]), "{}", got["upscaler"]);
+        assert!(got.len() > 20 && got.keys().all(|k| !k.contains(char::is_whitespace)));
+    }
+
+    #[test]
+    fn a_choice_made_inside_the_game_stays_until_shinka_changes_the_same_one() {
+        let of = |v: &str| parse(v);
+        let first = merged("", &Lines::new(), &of("a = 1\nb = 2"));
+        assert_eq!(of(&first), of("a = 1\nb = 2"));
+        let played = first.replace("a = 1", "a = 9") + "menu = sim\r\n";
+        assert_eq!(of(&merged(&played, &of("a = 1\nb = 2"), &of("a = 1\nb = 3"))), of("a = 9\nb = 3\nmenu = sim"));
+        assert_eq!(of(&merged(&played, &of("a = 1\nb = 2"), &of("a = 2\nb = 2")))["a"], "2");
+    }
+
+    #[test]
+    fn the_saves_are_copied_once_and_the_classic_ones_stay_as_they_are() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, game) = (dir.path().join("Shinka"), dir.path().join("jogo"));
+        fixture::prepared_with(&root, b"exe", Some(&game));
+        let own = root.join("data").join(TITLE);
+        fs::create_dir_all(own.join("saves/1")).unwrap();
+        fs::write(own.join("saves/1/a"), "progresso").unwrap();
+        assert!(!available(&root) && command(&root).is_err());
+        fs::create_dir_all(root.join(FOLDER)).unwrap();
+        fs::write(root.join(FOLDER).join(STARTER), b"x").unwrap();
+        assert!(command(&root).unwrap_err().to_string().contains("não foi encontrado"));
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join(GAME), b"jogo").unwrap();
+        let before = (fixture::listing(&root.join("data")), fixture::listing(&game));
+        let cmd = command(&root).unwrap();
+        let var = |name: &str| cmd.get_envs().find(|(k, _)| *k == name).and_then(|(_, v)| v).map(PathBuf::from);
+        let data = var("LARP_DATA_DIR").unwrap();
+        assert_eq!((&data, var("LARP_GAME_DIR")), (&root.join("nativo/dados"), Some(game.clone())));
+        assert!(var("LARP_CACHE_DIR").unwrap().starts_with(root.join(FOLDER)));
+        let copy = data.join(TITLE).join("saves/1/a");
+        assert_eq!(fs::read_to_string(&copy).unwrap(), "progresso");
+        assert!(fs::read_to_string(data.join(TITLE).join("settings.ini")).unwrap().contains("frame_rate = 60"));
+        // A second start keeps the progress made with this engine.
+        fs::write(&copy, "mais longe").unwrap();
+        command(&root).unwrap();
+        assert_eq!(fs::read_to_string(&copy).unwrap(), "mais longe");
+        fixture::assert_unchanged(&root.join("data"), &before.0);
+        fixture::assert_unchanged(&game, &before.1);
+    }
+}

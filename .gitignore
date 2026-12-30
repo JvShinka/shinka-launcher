@@ -1,0 +1,11 @@
+target/
+*.exe
+*.dll
+*.pdb
+*.zip
+*.log
+*.sav
+*.env
+lmb.toml
+shinka.json
+verificacao.json
