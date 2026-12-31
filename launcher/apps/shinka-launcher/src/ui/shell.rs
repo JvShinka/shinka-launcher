@@ -442,6 +442,28 @@ fn message(app: &App, c: &mut Canvas, dialog: &Dialog, open: f32, live: bool) {
                 vec![("Entendi", Look::Primary, Act::Close), ("Ativar mesmo assim", Look::Quiet, Act::Neural)]
             },
         ),
+        // Two equal buttons: neither answer is pushed.
+        Dialog::Records => (
+            "Você quer enviar dados de diagnóstico para o desenvolvedor melhorar o launcher e a otimização?".into(),
+            vec![
+                ("Se sim".into(), "O Shinka grava neste PC o uso do launcher e o desempenho das partidas: FPS, memória e configuração. Nada sai sozinho: você lê o relatório e decide se envia.".into(), skin::bright()),
+                ("Se não".into(), "Toda a gravação do launcher fica desligada, e o jogo anota só erros. Tudo funciona igual, menos Desempenho e SVPI, que usam esses dados.".into(), skin::bright()),
+                (String::new(), "Dá para mudar quando quiser em Jogo, Instalação, no quadro Privacidade.".into(), SOFT),
+            ],
+            vec![("Sim", Look::Quiet, Act::Records(true)), ("Não", Look::Quiet, Act::Records(false))],
+        ),
+        Dialog::Send(path) => (
+            "O relatório está pronto. Nada foi enviado".into(),
+            vec![
+                ("1. Leia o arquivo".into(), format!("{}. Seu nome e suas pastas foram trocados por palavras neutras.", path.display()), skin::bright()),
+                ("2. Anexe na página do projeto".into(), "Arraste o arquivo para a página do GitHub. Ela é pública e pede uma conta.".into(), skin::bright()),
+            ],
+            vec![
+                ("Abrir a página", Look::Primary, Act::Web(crate::core::components::issue_page(&app.repository()))),
+                ("Abrir pasta", Look::Quiet, Act::Open(path.parent().unwrap_or(path).to_owned())),
+                ("Fechar", Look::Quiet, Act::Close),
+            ],
+        ),
         Dialog::Health => (
             "Conferência do PC e do jogo".into(),
             match app.health_lines() {

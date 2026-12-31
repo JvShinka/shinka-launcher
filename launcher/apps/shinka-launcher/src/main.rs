@@ -123,6 +123,7 @@ fn shots(out: &Path, (w, h): (u32, u32), dpi: f32) -> Result<()> {
     app.system_motion(true);
     app.start();
     app.settle();
+    let asked = app.dialog.take();
     let spec = OutputSpec::new(w, h, 1);
     let save = |app: &mut App, name: &str| -> Result<()> {
         app.settle();
@@ -131,6 +132,14 @@ fn shots(out: &Path, (w, h): (u32, u32), dpi: f32) -> Result<()> {
         larp_ui::soft::write_png(&app.software(), &out.join(format!("{name}.png")))?;
         Ok(())
     };
+    if asked == Some(app::Dialog::Records) {
+        app.dialog = asked;
+        save(&mut app, "00-pergunta dos dados")?;
+        app.act(Act::Close);
+    }
+    app.dialog = Some(app::Dialog::Send("C:\\Exemplo\\Shinka\\launcher\\relatorios\\diagnostico-1.md".into()));
+    save(&mut app, "00-enviar dados")?;
+    app.act(Act::Close);
     if app.first.is_some() {
         return first_shots(&mut app, &save);
     }
@@ -148,6 +157,10 @@ fn shots(out: &Path, (w, h): (u32, u32), dpi: f32) -> Result<()> {
         app.input(app::Input::Key(app::Key::End));
         save(&mut app, &format!("51-diagnóstico {} fim", tab.title().to_lowercase()))?;
     }
+    app.go(Page::Install);
+    app.frame(spec, dpi);
+    app.input(app::Input::Key(app::Key::End));
+    save(&mut app, "29-privacidade")?;
     app.act(Act::Topic(core::catalog::Topic::Nvidia));
     app.act(Act::Menu(core::catalog::index("fg_backend").context("opção")?));
     save(&mut app, "31-lista explicada")?;
@@ -273,7 +286,7 @@ fn main() -> ExitCode {
         Err(e) => {
             eprintln!("Erro: {e:#}");
             if let Ok(dir) = prefs::state_dir() {
-                prefs::log(&dir, &format!("Erro: {e:#}"));
+                prefs::note(&dir, &format!("Erro: {e:#}"));
             }
             if args.is_empty() {
                 use windows::{Win32::UI::WindowsAndMessaging::*, core::{HSTRING, w}};

@@ -239,6 +239,8 @@ pub enum Act {
     /// Chooses between the classic and the native engine.
     Native,
     Quiet,
+    /// The answer about recording.
+    Records(bool),
     /// Whether the launcher has an opening, which one, and a look at it now.
     Opening,
     OpeningWay(Way),
@@ -344,6 +346,10 @@ pub enum Dialog {
     Health,
     /// The tip about DLSS 5. `ready` tells whether its file is there.
     Neural { ready: bool },
+    /// Whether Shinka may record its use and the matches. Asked once, and changed on the Instalação page.
+    Records,
+    /// A report is ready and the person decides whether it goes to the developer.
+    Send(PathBuf),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -650,13 +656,19 @@ impl App {
             self.detect();
             self.begin_first();
         }
+        if self.prefs.records.is_none() {
+            self.dialog = Some(Dialog::Records);
+        }
         self.spawn("near", || {
             Done::Near(std::env::current_exe().map(|e| install::suggestions(&e)).unwrap_or_default())
         });
     }
 
+    /// Nothing is written unless the person agreed.
     pub fn log(&self, line: &str) {
-        prefs::log(&self.state, line);
+        if self.prefs.recording() {
+            prefs::log(&self.state, line);
+        }
     }
 
     pub fn say(&mut self, tone: Tone, text: impl Into<String>) {
@@ -1450,6 +1462,13 @@ impl App {
                 self.store_prefs();
             }
             Act::PlayOpening if self.opens() => return Some(Effect::Opening),
+            Act::Records(on) => {
+                self.dialog = None;
+                self.prefs.records = Some(on);
+                self.store_prefs();
+                self.records_changed();
+                self.say(Tone::Info, if on { "Dados de diagnóstico ligados. Eles ficam só neste PC." } else { "Dados de diagnóstico desligados. O que já foi gravado continua na pasta dos dados." });
+            }
             Act::Quiet => {
                 self.prefs.quiet = !self.prefs.quiet;
                 self.store_prefs();

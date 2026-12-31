@@ -24,7 +24,7 @@ fn heading(c: &mut Canvas, a: Rect, y: f32, title: &str) -> f32 {
 pub fn draw(app: &App, c: &mut Canvas, a: Rect) -> f32 {
     let look = app.prefs.look;
     let mut y = a.y;
-    let back = "Voltar ao original";
+    let back = "Voltar ao padrão";
     let bw = button_width(c, back, false);
     c.wrap("Deixe o Shinka com a sua cara. Tudo muda na hora e fica guardado.", a.x, y + 8.0, a.w - bw - 20.0, BODY, SOFT);
     button(c, Rect::new(a.right() - bw, y, bw, 38.0), back, Button::Quiet, Act::OriginalLook);

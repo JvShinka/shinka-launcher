@@ -665,12 +665,14 @@ pub mod tests {
         )
     }
 
-    /// Reads this computer: run by hand with --ignored --nocapture.
+    /// Reads this computer: run by hand with --ignored --nocapture. `SHINKA_METER_SECONDS` keeps it reading
+    /// during a whole match, to compare the frame rate with and without it.
     #[test]
     #[ignore]
     fn measure_the_meter() {
+        let seconds = std::env::var("SHINKA_METER_SECONDS").ok().and_then(|s| s.parse().ok()).unwrap_or(12);
         let sampler = Sampler::start();
-        std::thread::sleep(Duration::from_secs(12));
+        std::thread::sleep(Duration::from_secs(seconds));
         let (samples, us) = sampler.finish();
         println!("MEDIDA {} leituras, {us} us cada, ultima {:?}", samples.len(), samples.last());
         assert!(!samples.is_empty());

@@ -270,6 +270,10 @@ fn visual(app: &App, c: &mut Canvas, a: Rect) -> f32 {
     let two = a.w >= WIDE;
     let w = if two { (a.w - GAP) * 0.5 } else { a.w };
     let trial = app.trial();
+    // What was applied can always be taken back.
+    if trial.is_none() && let Some(h) = off(app, c, a) {
+        return h;
+    }
     let mut h = card_around(c, Rect::new(a.x, a.y, w, 0.0), Tint::Plain, |c, r| {
         let mut y = r.y + c.wrap("Shinka Visual Performance Intelligence", r.x, r.y, r.w, HEAD, TEXT) + 4.0;
         y += c.wrap("Lê a última partida, sugere mudanças pequenas e mede o resultado nas próximas. Nada muda sem o seu clique.", r.x, y, r.w, BODY, SOFT) + 12.0;
@@ -377,7 +381,24 @@ fn visual(app: &App, c: &mut Canvas, a: Rect) -> f32 {
     if two { h.max(k) } else { h + k }
 }
 
+/// What the two pages that live on the records say while nothing is recorded.
+fn off(app: &App, c: &mut Canvas, a: Rect) -> Option<f32> {
+    if app.prefs.recording() {
+        return None;
+    }
+    Some(card_around(c, Rect::new(a.x, a.y, a.w, 0.0), Tint::Plain, |c, r| {
+        c.text("Os dados de diagnóstico estão desligados", r.x, r.y, HEAD, TEXT);
+        let mut y = r.y + 32.0;
+        y += c.wrap("Esta página usa o desempenho das partidas, e o Shinka só grava isso com a sua permissão. Os dados ficam neste PC, e nada é enviado sozinho.", r.x, y, r.w, BODY, SOFT) + 14.0;
+        button_row(c, r.x, y, &[("Ligar", Look::Primary, Act::Records(true))]);
+        y + 38.0 - r.y
+    }) + GAP)
+}
+
 fn speed(app: &App, c: &mut Canvas, a: Rect) -> f32 {
+    if let Some(h) = off(app, c, a) {
+        return h;
+    }
     let last = app.lab.matches.last();
     let two = a.w >= WIDE;
     let w = if two { (a.w - GAP) * 0.5 } else { a.w };

@@ -9,9 +9,11 @@ As versões seguem o formato maior.menor.correção. O launcher, o motor e o for
 - **Recomendação para este PC**: leva em conta a memória e a geração da placa, a tela, a RAM e o processador, e explica o motivo.
 - **SVPI (Shinka Visual Performance Intelligence)**: usa a última partida para sugerir mudanças pequenas, mede antes e depois e desfaz com um clique. Vem desligado.
 - O início do jogo mostra a etapa real, com a contagem de shaders, e pode ser cancelado antes de o jogo abrir. Um clique duplo no INICIAR não abre dois jogos nem cancela o início.
+- **Você decide sobre os dados**: na primeira vez, o Shinka pergunta se pode gravar dados de diagnóstico. Com **Não**, ou sem resposta, o launcher não grava uso nem desempenho, e o jogo anota só erros. Nada é enviado sozinho em nenhum caso.
 - Página de privacidade, mapa de rede e lista de licenças.
 
 ### Melhorou
+- O tema **Oceano** é o padrão. Quem já usava o Shinka continua com o visual que tinha.
 - Textos revistos em português, com um glossário único. Nomes internos saíram da tela.
 - A primeira vez só procura jogos salvos nos discos quando você pede.
 - Placas com menos de 9 GB recebem a sugestão de texturas menores, sem vir marcada.
@@ -22,6 +24,7 @@ As versões seguem o formato maior.menor.correção. O launcher, o motor e o for
 - Iniciar o jogo não troca mais a placa que você escolheu nas configurações do Windows.
 - A janela preta não aparece mais ao abrir o render nativo.
 - O render nativo respeita a qualidade Ultra junto com a Reconstrução de Raios.
+- As predefinições mais leves (Series S, Desempenho e PC básico) agora valem por completo no render nativo. Antes, a Reconstrução de Raios e valores pesados de uma predefinição anterior podiam continuar ligados.
 - A versão mostrada vem de um lugar só.
 - As recusas do motor na conferência dos arquivos aparecem em português.
 

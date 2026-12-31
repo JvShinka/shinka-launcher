@@ -1075,7 +1075,12 @@ fn install(app: &App, c: &mut Canvas, a: Rect) -> f32 {
 fn privacy(app: &App, c: &mut Canvas, a: Rect) -> f32 {
     let mut y = a.y;
     c.text("Privacidade", a.x, y, HEAD, TEXT);
-    y += 32.0;
+    y += 36.0;
+    let on = app.prefs.recording();
+    c.text("Dados de diagnóstico", a.x, y, LABEL, TEXT);
+    widgets::toggle(c, a.right(), y + 11.0, on, 21, Act::Records(!on));
+    y += 26.0;
+    y += c.wrap(if on { "Ligado: o uso do launcher e o desempenho das partidas ficam gravados neste PC. Nada é enviado sozinho." } else { "Desligado: o launcher não grava nada disso, e o jogo anota só erros." }, a.x, y, a.w - 90.0, BODY, SOFT) + 14.0;
     for text in [
         "O Shinka não tem conta nem anúncios e não envia estatísticas. Ele só usa a internet quando você clica em procurar atualizações, baixar um componente ou abrir uma página.",
         "Preferências, histórico de desempenho e relatórios ficam só neste PC, na pasta abaixo. Para remover o Shinka, feche-o, guarde os jogos salvos que quiser e apague a pasta dele e esta.",
@@ -1083,6 +1088,10 @@ fn privacy(app: &App, c: &mut Canvas, a: Rect) -> f32 {
         y += c.wrap(text, a.x, y, a.w, BODY, SOFT) + 8.0;
     }
     y += c.wrap(&app.state.display().to_string(), a.x, y, a.w, SMALL, MUTED) + 12.0;
-    button_row(c, a.x, y, &[("Abrir pasta dos dados", Look::Quiet, Act::Open(app.state.clone()))]);
+    let mut items = vec![("Abrir pasta dos dados", Look::Quiet, Act::Open(app.state.clone()))];
+    if on && app.root.is_some() {
+        items.push(("Enviar ao desenvolvedor", Look::Quiet, Act::Lab(crate::app::lab::LabAct::Send)));
+    }
+    button_row(c, a.x, y, &items);
     y + 40.0 - a.y
 }

@@ -24,6 +24,7 @@ fn bench(writable: bool) -> Bench {
     fs::write(root.join("lmb.toml"), text).unwrap();
     let mut app = App::new(dir.path().join("estado"), Arc::new(|| {}));
     app.system_motion(true);
+    app.prefs.records = Some(true);
     app.act(Act::Use(root.clone()));
     if !writable {
         app.act(Act::ForbidWrites);
@@ -1088,6 +1089,82 @@ fn a_match_is_read_compared_and_reported() {
     b.click(Act::Lab(LabAct::Export));
     let text = fs::read_to_string(b.app.lab.exported.as_ref().expect("a report")).unwrap();
     assert!(text.contains("Partidas guardadas") && !text.contains(&*b.root.to_string_lossy()), "{text}");
+}
+
+/// Every file below the state folder, with its size.
+fn state_files(app: &App) -> Vec<(String, u64)> {
+    let mut out: Vec<_> = fs::read_dir(&app.state).unwrap().flatten().map(|e| (e.file_name().to_string_lossy().into_owned(), e.metadata().unwrap().len())).collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn nothing_is_recorded_before_the_answer_nor_after_a_no() {
+    use crate::core::perf::tests::log;
+    let mut b = bench(true);
+    fs::create_dir_all(b.root.join("logs")).unwrap();
+    fs::write(b.root.join("logs").join("play.log.err"), log(0.0)).unwrap();
+    // As if nobody had answered, with the detailed measurement of an older version still on.
+    b.app.prefs.records = None;
+    b.app.prefs.measure = true;
+    b.app.store_prefs();
+    b.app.start();
+    b.app.settle();
+    assert_eq!(b.app.dialog, Some(Dialog::Records), "pergunta uma vez");
+    b.draw();
+    let asked = |app: &App, on: bool| app.targets().iter().any(|t| t.act == Act::Records(on));
+    assert!(asked(&b.app, true) && asked(&b.app, false));
+    // Leaving without an answer is not a yes, and the question comes back.
+    b.app.act(Act::Close);
+    assert_eq!((b.app.dialog.clone(), b.app.prefs.records), (None, None));
+    b.app.start();
+    b.app.settle();
+    for answered in [false, true] {
+        if answered {
+            b.draw();
+            b.click(Act::Records(false));
+            assert_eq!(Prefs::load(&b.app.state).records, Some(false));
+        }
+        let before = state_files(&b.app);
+        b.app.log("uma linha");
+        b.app.say(Tone::Info, "um aviso");
+        crate::core::prefs::note(&b.app.state, "um erro");
+        b.app.match_began();
+        assert!(b.app.lab.sampler_is_off(), "sem contadores do Windows");
+        b.app.match_ended();
+        b.app.settle();
+        assert!(b.app.lab.matches.is_empty());
+        assert_eq!(state_files(&b.app), before, "respondido: {answered}");
+    }
+    b.app.start();
+    b.app.settle();
+    assert_eq!(b.app.dialog, None, "a resposta fica guardada");
+
+    // The page says why it is empty and turns it on. Turning it off stops a measurement in progress.
+    b.app.act(Act::Lab(LabAct::Tab(lab::Tab::Speed)));
+    b.app.settle();
+    b.click(Act::Records(true));
+    b.app.match_began();
+    assert!(!b.app.lab.sampler_is_off());
+    b.app.act(Act::Records(false));
+    assert!(b.app.lab.sampler_is_off());
+    b.app.act(Act::Records(true));
+    b.app.match_ended();
+    b.app.settle();
+    assert_eq!(b.app.lab.matches.len(), 1);
+}
+
+#[test]
+fn a_report_goes_to_the_developer_only_by_the_persons_hand() {
+    let mut b = bench(true);
+    b.app.act(Act::Lab(LabAct::Send));
+    let Some(Dialog::Send(path)) = b.app.dialog.clone() else { panic!("{:?}", b.app.dialog) };
+    assert!(path.is_file());
+    b.draw();
+    let page = crate::core::components::issue_page(&b.app.repository());
+    // The address carries nothing about the person: the file is attached by hand.
+    assert!(page.ends_with("/issues/new"));
+    assert_eq!(b.click(Act::Web(page.clone())), Some(Effect::Web(page)));
 }
 
 #[test]

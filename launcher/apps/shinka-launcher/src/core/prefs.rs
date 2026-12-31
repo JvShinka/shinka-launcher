@@ -57,7 +57,7 @@ fn adopt(old: &Path, state: &Path) {
     for name in ["shinka.log", "shinka.json"] {
         let _ = fs::copy(old.join(name), state.join(name));
     }
-    log(state, &format!("Dados do launcher trazidos de {}", old.display()));
+    note(state, &format!("Dados do launcher trazidos de {}", old.display()));
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,7 +119,11 @@ pub struct Prefs {
     pub keep_memory: bool,
     /// Starts the game with the native engine, where the package has it.
     pub native: bool,
-    /// Reads the counters of Windows once a second during a match.
+    /// Whether Shinka may keep a record of its use and of the matches, for the diagnosis. None until the
+    /// person answers, and nothing is recorded meanwhile.
+    #[serde(deserialize_with = "or_default")]
+    pub records: Option<bool>,
+    /// Reads the counters of Windows once a second during a match. Needs `records` too.
     pub measure: bool,
     /// Never announces suggested changes on the home page.
     pub quiet: bool,
@@ -150,6 +154,10 @@ impl Prefs {
         drop(file);
         fs::rename(temp, dir.join("shinka.json"))?;
         Ok(())
+    }
+
+    pub fn recording(&self) -> bool {
+        self.records == Some(true)
     }
 
     pub fn writable(&self, root: &Path) -> bool {
@@ -205,7 +213,14 @@ pub fn now() -> String {
     )
 }
 
-/// Appends to Shinka's own log, never to `install\logs`.
+/// For whoever has no preferences at hand: writes only where the person agreed to it.
+pub fn note(dir: &Path, line: &str) {
+    if Prefs::load(dir).recording() {
+        log(dir, line);
+    }
+}
+
+/// Appends to Shinka's own log, never to `install\logs`. The caller knows that recording is on.
 pub fn log(dir: &Path, line: &str) {
     let path = dir.join("shinka.log");
     let _ = fs::create_dir_all(dir);

@@ -5,7 +5,7 @@ use super::own;
 use anyhow::{Context, Result, ensure};
 use larp_launcher::{launch::Step, native_setup, store};
 use larp_settings::lmb_config::LmbConfig;
-use larp_settings_core::toml::{LmbDoc, LmbValue};
+use larp_settings_core::toml::{LmbDoc, LmbValue, parse_tolerant_bool};
 use std::{
     collections::BTreeMap,
     fs,
@@ -50,15 +50,23 @@ pub fn translate(cfg: &LmbConfig, doc: &LmbDoc) -> Lines {
     let rr = !matches!(g.rr_mode.as_str(), "off" | "default" | "");
     // Ultra quality is not among the choices of Ray Reconstruction, so there the choice of DLSS itself stands.
     let own = !rr || g.upscaler_mode == "ultra-quality";
-    set("upscaler_mode", if own { &g.upscaler_mode } else { &g.rr_mode }.replace('-', " "));
+    // Shinka shortens two of the names, and the native engine ignores a word it does not know.
+    let mode = match if own { g.upscaler_mode.as_str() } else { g.rr_mode.as_str() } {
+        "perf" => "performance".to_owned(),
+        "ultra-perf" => "ultra performance".to_owned(),
+        other => other.replace('-', " "),
+    };
+    set("upscaler_mode", mode);
     if let Some((_, model)) = cfg.overrides.iter().find(|(k, _)| k.trim().eq_ignore_ascii_case("LARP_DLSS_RR_PRESET")) {
         let model = model.trim().to_ascii_lowercase();
         if matches!(model.as_str(), "d" | "e" | "f") {
             set("rr_preset", model);
         }
     }
-    set("ray_reconstruction", switch(g.rr_mode != "off"));
-    set("beer_rr", switch(g.rr_mode != "off" && g.rt_ultra != "off"));
+    // The lighter presets turn Ray Reconstruction off with its own switch and leave its mode alone.
+    let cleaned = g.rr_mode != "off" && doc.get("graphics", "ray_reconstruction").and_then(LmbValue::scalar_text).is_none_or(|v| parse_tolerant_bool(&v) != Some(false));
+    set("ray_reconstruction", switch(cleaned));
+    set("beer_rr", switch(cleaned && g.rt_ultra != "off"));
     set("frame_generation", g.frame_generation.clone());
     if matches!(g.frame_generator.as_str(), "dlss" | "fsr" | "xess") {
         set("frame_generator", g.frame_generator.clone());
@@ -85,11 +93,16 @@ fn parse(text: &str) -> Lines {
 }
 
 /// The new text of settings.ini. Only what changed in Shinka since the last start is written,
-/// so what was chosen in the game's own menu stays.
+/// so what was chosen in the game's own menu stays. What Shinka wrote and no longer asks for goes away:
+/// otherwise a lighter preset would keep the heavy values of the one before it.
 fn merged(ini: &str, before: &Lines, now: &Lines) -> String {
     let changed: Lines = now.iter().filter(|(k, v)| before.get(*k) != Some(*v)).map(|(k, v)| (k.clone(), v.clone())).collect();
-    let key = |l: &str| l.split_once('=').map(|(k, _)| k.trim().to_owned());
-    let mut out: Vec<String> = ini.lines().filter(|l| key(l).is_none_or(|k| !changed.contains_key(&k))).map(str::to_owned).collect();
+    let stays = |l: &&str| {
+        let Some((k, v)) = l.split_once('=').map(|(k, v)| (k.trim(), v.trim())) else { return true };
+        let left_over = !now.contains_key(k) && before.get(k).is_some_and(|old| old == v);
+        !changed.contains_key(k) && !left_over
+    };
+    let mut out: Vec<String> = ini.lines().filter(stays).map(str::to_owned).collect();
     out.extend(changed.iter().map(|(k, v)| format!("{k} = {v}")));
     out.join("\r\n") + "\r\n"
 }
@@ -168,7 +181,7 @@ pub fn command(root: &Path) -> Result<Command> {
     cmd.current_dir(&folder)
         .arg("run")
         .arg(&game)
-        .args(["--execute", "--console", "series-x"])
+        .args(["--execute", "--console", cfg.effective_console()])
         .stdin(Stdio::null())
         .env("LARP_ENGINE", "native")
         .env("SHINKA_NATIVE_ONLY", "1")
@@ -188,13 +201,16 @@ pub fn command(root: &Path) -> Result<Command> {
     Ok(cmd)
 }
 
-/// Runs the game with the native engine and stays until it closes.
-pub fn run(root: &Path, on_step: &dyn Fn(Step) -> Result<()>) -> Result<i32> {
+/// Runs the game with the native engine and stays until it closes. Without `records`, it writes only what went wrong.
+pub fn run(root: &Path, records: bool, on_step: &dyn Fn(Step) -> Result<()>) -> Result<i32> {
     println!("Motor: render nativo");
     use std::os::windows::process::CommandExt;
     // The starter is a console program. Its words already go to the play log, so no black window.
     const NO_WINDOW: u32 = 0x0800_0000;
     let mut command = command(root)?;
+    if !records {
+        command.env("LARP_LOG", super::play::ERRORS_ONLY);
+    }
     on_step(Step::Checked)?;
     on_step(Step::Opening)?;
     let mut game = command.creation_flags(NO_WINDOW).spawn().context("O render nativo não pôde ser aberto")?;
@@ -239,6 +255,26 @@ mod tests {
         let played = first.replace("a = 1", "a = 9") + "menu = sim\r\n";
         assert_eq!(of(&merged(&played, &of("a = 1\nb = 2"), &of("a = 1\nb = 3"))), of("a = 9\nb = 3\nmenu = sim"));
         assert_eq!(of(&merged(&played, &of("a = 1\nb = 2"), &of("a = 2\nb = 2")))["a"], "2");
+        // Shinka stopped asking for both: its own value goes, the one chosen in the game stays.
+        assert_eq!(of(&merged(&played, &of("a = 1\nb = 2"), &Lines::new())), of("a = 9\nmenu = sim"));
+    }
+
+    #[test]
+    fn a_lighter_preset_is_lighter_in_the_native_engine_too() {
+        use crate::core::presets::Preset;
+        let of = |p: Preset| {
+            let mut cfg = LmbConfig::from_document(LmbDoc::parse("[graphics]\nupscaler = \"dlss\"\n"));
+            p.apply(&mut cfg);
+            let mut text = String::new();
+            cfg.edit_document(|doc| text = doc.to_toml());
+            let doc = LmbDoc::parse(&text);
+            let cfg = LmbConfig::from_document(doc.clone());
+            (cfg.effective_console().to_owned(), translate(&cfg, &doc))
+        };
+        for (preset, console, rr, mode) in [(Preset::Ps5Pro, "series-x", "on", "ultra quality"), (Preset::SeriesX, "series-x", "on", "quality"), (Preset::SeriesS, "series-s", "off", "balanced"), (Preset::Performance, "series-s", "off", "performance")] {
+            let (name, got) = of(preset);
+            assert_eq!((name.as_str(), got["ray_reconstruction"].as_str(), got["upscaler_mode"].as_str()), (console, rr, mode), "{}", preset.title());
+        }
     }
 
     #[test]

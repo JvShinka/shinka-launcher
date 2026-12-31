@@ -29,6 +29,13 @@ jobs:
         run: cargo +1.98.1 test --locked -p shinka-launcher
       - name: Avisos do compilador
         run: cargo +1.98.1 clippy --locked -p shinka-launcher --all-targets
+      - name: Achar o rc.exe do Windows
+        # O executável publicado precisa do ícone, do manifesto e da versão, e a máquina do GitHub não tem o rc.exe no PATH.
+        shell: pwsh
+        run: |
+          $rc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\rc.exe" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
+          if (-not $rc) { throw 'O kit de desenvolvimento do Windows não foi encontrado' }
+          $rc.DirectoryName | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
       - name: Compilar
         run: cargo +1.98.1 build --locked --release -p shinka-launcher
   bibliotecas:
@@ -41,5 +48,12 @@ jobs:
           persist-credentials: false
       - name: Instalar o cargo-audit
         run: cargo install cargo-audit --locked
+      - name: As exceções ainda valem
+        # launcher/.cargo/audit.toml ignora falhas de funções que o projeto não chama. Se alguém passar a chamar, isto falha.
+        run: |
+          if grep -rnE 'ZipStreamReader|read_zipfile_from_stream|by_(name|index)_decrypt|ZipArchive::extract|extract_unwrapped_root_dir|archive\.extract\(|zip\.extract\(' launcher --include=*.rs; then exit 1; fi
+          if grep -rn 'aes-crypto' launcher --include=Cargo.toml; then exit 1; fi
+          if grep -rnE 'RUSTC_BOOTSTRAP|curve25519_dalek_backend|avx512|target-cpu' launcher/.cargo launcher/Cargo.toml .github/workflows | grep -v 'grep -rnE' | grep -v '^launcher/.cargo/audit.toml'; then exit 1; fi
       - name: Falhas conhecidas
-        run: cargo audit --file launcher/Cargo.lock
+        working-directory: launcher
+        run: cargo audit

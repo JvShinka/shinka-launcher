@@ -9,6 +9,7 @@ Todas as conexões são HTTPS, pelo WinHTTP do Windows, com o certificado confer
 | `github.com` (Streamline 2.14.16, SDL 3.4.20) | Clique em Baixar e confirmação | Pedido GET | ZIP do fabricante | SHA-256 de cada arquivo usado | Aviso, nada muda |
 | `raw.githubusercontent.com` / `github.com` (DLSS 310.9.16) | Clique em Baixar e confirmação | Pedido GET | DLL do fabricante | SHA-256 | Aviso, nada muda |
 | `aka.ms` (Visual C++) | Clique em Baixar e confirmação | Pedido GET | Instalador da Microsoft | Assinatura digital da Microsoft | Aviso, nada muda |
+| `github.com/JvShinka/shinka-launcher/issues/new` | Clique em Enviar ao desenvolvedor e em Abrir a página | Aberto no navegador, sem nenhum dado no endereço | Página em branco | Endereço fixo | O navegador avisa |
 | Páginas da NVIDIA, AMD, Intel e Microsoft | Clique em Abrir página oficial | Aberto no navegador | Página | Lista fixa de endereços | O navegador avisa |
 
 O programa não recebe conexões e não abre portas.

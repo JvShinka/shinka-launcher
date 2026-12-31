@@ -83,7 +83,7 @@ impl Dim {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Look {
     #[serde(deserialize_with = "or_default")]
@@ -102,6 +102,23 @@ pub struct Look {
     pub pace: Pace,
     #[serde(deserialize_with = "or_default")]
     pub dim: Dim,
+}
+
+/// The first theme of the list. Whoever already chose a look keeps it: it is saved in full.
+impl Default for Look {
+    fn default() -> Self {
+        let (_, accent, base, pattern) = THEMES[0];
+        Self {
+            accent,
+            base,
+            pattern,
+            light: Light::default(),
+            corners: Corners::default(),
+            size: Size::default(),
+            pace: Pace::default(),
+            dim: Dim::default(),
+        }
+    }
 }
 
 /// A value from another version must not throw away the rest of the preferences.
@@ -124,11 +141,11 @@ pub enum Style {
     Dim(Dim),
 }
 
-/// Ready combinations. They change colors and background, never sizes or animations.
+/// Ready combinations, the one Shinka starts with first. They change colors and background, never sizes or animations.
 pub const THEMES: &[(&str, Accent, Base, Pattern)] = &[
+    ("Oceano", Accent::Hue(192), Base::Night, Pattern::Contour),
     ("Shinka", Accent::Emerald, Base::Petrol, Pattern::Contour),
     ("Vice", Accent::Hue(325), Base::Violet, Pattern::Slashes),
-    ("Oceano", Accent::Hue(192), Base::Night, Pattern::Contour),
     ("Pôr do sol", Accent::Hue(22), Base::Wine, Pattern::Contour),
     ("Meia-noite", Accent::Hue(222), Base::Black, Pattern::Dots),
     ("Neon", Accent::Hue(278), Base::Black, Pattern::Grid),
@@ -353,7 +370,7 @@ mod tests {
     #[test]
     fn a_strange_value_loses_only_itself() {
         let look: Look = serde_json::from_str(r#"{"accent":{"Hue":216},"base":"Neve","size":"Large","corners":7}"#).unwrap();
-        assert_eq!(look, Look { accent: Accent::Hue(216), size: Size::Large, ..Default::default() });
+        assert_eq!(look, Look { accent: Accent::Hue(216), base: Base::default(), size: Size::Large, ..Default::default() });
         let same: Look = serde_json::from_str(&serde_json::to_string(&look).unwrap()).unwrap();
         assert_eq!(same, look);
     }
@@ -365,6 +382,14 @@ mod tests {
             let look = mine.with(Style::Theme(i));
             assert_eq!((look.theme(), look.size, look.pace), (Some(i), Size::Huge, Pace::Slow));
         }
-        assert_eq!(palette(&Look::default()), ORIGINAL);
+        assert_eq!((Look::default().theme(), THEMES[0].0), (Some(0), "Oceano"), "o tema de quem nunca escolheu");
+        assert_eq!(palette(&Look::default().with(Style::Theme(1))), ORIGINAL);
+    }
+
+    #[test]
+    fn a_look_chosen_before_stays() {
+        // What versions up to 1.4 saved for whoever kept the first theme.
+        let look: Look = serde_json::from_str(r#"{"accent":"Emerald","base":"Petrol","pattern":"Contour"}"#).unwrap();
+        assert_eq!(look.theme().map(|i| THEMES[i].0), Some("Shinka"));
     }
 }

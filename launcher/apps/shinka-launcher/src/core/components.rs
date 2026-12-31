@@ -62,10 +62,15 @@ pub fn find(id: &str) -> Option<&'static Component> {
 /// publishes this copy of Shinka. Any other address is refused, even on GitHub.
 pub fn official(url: &str, repository: &str) -> bool {
     let releases = format!("https://github.com/{repository}/releases");
-    let ours = super::update::valid(repository) && url.strip_prefix(&releases).is_some_and(|rest| rest.is_empty() || (rest.starts_with('/') && !rest.contains("..")));
+    let ours = super::update::valid(repository) && (url == issue_page(repository) || url.strip_prefix(&releases).is_some_and(|rest| rest.is_empty() || (rest.starts_with('/') && !rest.contains(".."))));
     ours || url == VC_PAGE
         || CATALOG.components.iter().any(|c| c.source == url)
         || [0x10de, 0x1002, 0x8086].iter().any(|v| super::preflight::driver_page(*v) == Some(url))
+}
+
+/// Where a person writes to the developer. The page is public and nothing is filled in for them.
+pub fn issue_page(repository: &str) -> String {
+    format!("https://github.com/{repository}/issues/new")
 }
 
 pub const VC_PAGE: &str = "https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist";
@@ -402,13 +407,13 @@ mod tests {
         for c in &CATALOG.components {
             assert!(official(&c.source, HOME), "{}", c.source);
         }
-        for good in [VC_PAGE.to_owned(), format!("https://github.com/{HOME}/releases"), format!("https://github.com/{HOME}/releases/tag/v9.0.0")] {
+        for good in [VC_PAGE.to_owned(), format!("https://github.com/{HOME}/releases"), format!("https://github.com/{HOME}/releases/tag/v9.0.0"), issue_page(HOME)] {
             assert!(official(&good, HOME), "{good}");
         }
         for bad in ["", "https://github.com/", "https://github.com/outro/projeto/releases", "http://github.com/NVIDIA/DLSS/releases", "file:///C:/Windows", "calc.exe", "https://example.com"] {
             assert!(!official(bad, HOME), "{bad}");
         }
-        for rest in ["releases-falso", "releases/../../outro", ""] {
+        for rest in ["issues", "issues/new?body=x", "releases-falso", "releases/../../outro", ""] {
             assert!(!official(&format!("https://github.com/{HOME}/{rest}"), HOME), "{rest}");
         }
         assert!(!official("https://github.com//releases", ""));

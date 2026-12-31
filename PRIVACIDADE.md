@@ -2,17 +2,31 @@
 
 O Shinka não tem conta, não tem anúncios e não envia estatísticas. Esta página diz o que ele lê, o que guarda e quando usa a internet.
 
+## A pergunta sobre dados de diagnóstico
+
+Ao abrir pela primeira vez, o Shinka pergunta se você quer ajudar com dados de diagnóstico. Enquanto você não responde, vale o **Não**. Dá para mudar em **Jogo**, **Instalação**, no quadro **Privacidade**.
+
+| | Sim | Não |
+|---|---|---|
+| Registro de uso do launcher | Gravado neste PC | Não é gravado |
+| Desempenho das partidas (FPS, memória, configuração) | Gravado neste PC | Não é gravado nem lido depois da partida |
+| Medição detalhada, uma vez por segundo | Só se você ligar | Desligada |
+| Registro do jogo | Completo, com um relatório de quadros a cada poucos segundos | Só avisos e erros |
+| Envio ao desenvolvedor | Só quando você anexa o relatório | Não há |
+
+Nas duas respostas continuam guardados neste PC, porque o launcher precisa deles para funcionar: as preferências, as cópias das configurações, o resultado da última verificação do PC e o motivo de o jogo não ter aberto. Responder **Não** não apaga o que já foi gravado: o botão **Abrir pasta dos dados** mostra onde está.
+
 ## O que ele lê neste PC
 
 - Placa de vídeo, driver, processador, memória, disco, tela, Windows e estado de energia, para dizer se o jogo pode abrir e sugerir gráficos.
 - A pasta do jogo que você escolheu. A cópia original é só lida.
-- O registro que o próprio jogo grava, para mostrar o desempenho da última partida.
+- O registro que o próprio jogo grava, para mostrar o desempenho da última partida, se você respondeu **Sim**.
 - Os contadores do Windows, uma vez por segundo durante a partida, só se você ligar a **Medição detalhada**.
 - Outras pastas, à procura de jogos salvos, só se você clicar em procurar.
 
 ## O que ele guarda, só neste PC
 
-- Preferências, histórico de desempenho e relatórios. Ficam na pasta `launcher`, dentro da pasta do Shinka. Sem o pacote completo, ficam em `%LOCALAPPDATA%\ShinkaLauncher`.
+- Preferências e relatórios que você pede e, com **Sim**, o registro de uso e o histórico de desempenho. Ficam na pasta `launcher`, dentro da pasta do Shinka. Sem o pacote completo, ficam em `%LOCALAPPDATA%\ShinkaLauncher`.
 - Cópias das configurações, antes de cada mudança, na pasta do jogo preparado.
 - No registro do Windows, ao iniciar o jogo: o pedido da placa mais forte para o executável (`HKCU\Software\Microsoft\DirectX\UserGpuPreferences`), sem trocar uma escolha que você já fez, e o cadastro do jogo no Modo de Jogo (`HKCU\System\GameConfigStore\Children\LmbLauncher-…`).
 
@@ -25,6 +39,7 @@ Só quando você clica.
 | Procurar atualizações | `api.github.com` | A lista de versões publicadas |
 | Baixar um componente | `github.com`, `raw.githubusercontent.com` ou `aka.ms` | O arquivo do fabricante, conferido antes de usar |
 | Abrir uma página oficial | O seu navegador | A página do fabricante |
+| Enviar ao desenvolvedor e Abrir a página | O seu navegador, em `github.com` | Uma página em branco. O Shinka não preenche nem anexa nada |
 
 Como em qualquer acesso à internet, esses sites veem o seu endereço IP e o nome do programa. O Shinka não manda dados do PC, do jogo nem dos seus jogos salvos.
 
@@ -33,6 +48,8 @@ Sem internet, tudo funciona, menos a tabela acima.
 ## O relatório de diagnóstico
 
 Só é criado quando você pede e fica no seu PC. Nome de usuário e pastas são trocados por palavras neutras. Leia o arquivo antes de entregar a alguém.
+
+Para o desenvolvedor receber, você anexa o arquivo na página do projeto no GitHub. Essa página é pública e pede uma conta. Não existe envio automático.
 
 ## Como remover
 

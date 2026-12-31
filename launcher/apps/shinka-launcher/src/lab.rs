@@ -53,6 +53,8 @@ pub enum LabAct {
     /// The match the last one is compared with.
     Base(u64),
     Export,
+    /// Writes the report and explains how it reaches the developer.
+    Send,
     PlayAnyway,
     PrepareAnyway,
     /// Shinka Visual Performance.
@@ -139,11 +141,12 @@ impl Lab {
     }
 }
 
-fn read_speed(root: &Path, state: &Path, setup: &str, samples: (Vec<perf::Sample>, u32)) -> Speed {
+/// Reads what the engine wrote. The match joins the history only when the person agreed to recording.
+fn read_speed(root: &Path, state: &Path, setup: &str, samples: (Vec<perf::Sample>, u32), keep: bool) -> Speed {
     let mut last = Match::read(&root.join("logs").join("play.log.err"));
     (last.samples, last.sampling_us) = samples;
     let summary = perf::summary(&last, setup);
-    let matches = perf::remember(state, &summary).unwrap_or_else(|_| perf::history(state));
+    let matches = if keep { perf::remember(state, &summary).ok() } else { None }.unwrap_or_else(|| perf::history(state));
     Speed { last, matches }
 }
 
@@ -178,7 +181,7 @@ impl App {
         if self.game_open() || self.busy("check") {
             return;
         }
-        let (hw, asked, setup, state) = (pc.hw.clone(), self.asked(), self.setup(), self.state.clone());
+        let (hw, asked, setup, state, keep) = (pc.hw.clone(), self.asked(), self.setup(), self.state.clone(), self.prefs.recording());
         let generation = asked.multiplier != "off" && !asked.multiplier.is_empty() && asked.backend != "off";
         self.lab.cancel = Arc::default();
         self.lab.error = None;
@@ -192,7 +195,7 @@ impl App {
             };
             let work = || -> Result<Box<Checked>> {
                 show("Lendo a última partida");
-                let speed = read_speed(&root, &state, &setup, Default::default());
+                let speed = read_speed(&root, &state, &setup, Default::default(), keep);
                 let key = preflight::key(&hw, &root);
                 let facts = preflight::gather(&root, hw, generation, speed.last.tech.adapter.clone(), &cancel, &show)?;
                 let report = Report { when: perf::local(perf::now()), key, items: preflight::evaluate(&facts) };
@@ -344,16 +347,31 @@ impl App {
         self.save("Shinka: SVPI desfeito".into(), Purpose::VisualUndone(standing.len()));
     }
 
+    /// None without an installation.
+    fn write_dossier(&self) -> Option<Result<PathBuf>> {
+        let root = self.root.as_ref()?;
+        let d = Dossier { report: self.lab.report.as_ref(), techs: &self.lab.techs, files: &self.lab.files, findings: &self.lab.findings, matches: &self.lab.matches };
+        let game = larp_launcher::native_setup::recorded_source(root);
+        Some(dossier::write(&self.state, root, game.as_deref(), &d))
+    }
+
     pub(super) fn match_began(&mut self) {
-        self.lab.sampler = self.prefs.measure.then(Sampler::start);
+        self.lab.sampler = (self.prefs.recording() && self.prefs.measure).then(Sampler::start);
+    }
+
+    /// Turned off in the middle of a match, the counters stop at once.
+    pub(super) fn records_changed(&mut self) {
+        if !self.prefs.recording() {
+            self.lab.sampler = None;
+        }
     }
 
     pub(super) fn match_ended(&mut self) {
         let samples = self.lab.sampler.take().map(Sampler::finish).unwrap_or_default();
         // The native engine writes another kind of log.
-        let Some(root) = self.root.clone().filter(|_| !self.prefs.native) else { return };
+        let Some(root) = self.root.clone().filter(|_| self.prefs.recording() && !self.prefs.native) else { return };
         let (state, setup) = (self.state.clone(), self.setup());
-        self.spawn("speed", move || Done::Lab(LabDone::Speed(Box::new(read_speed(&root, &state, &setup, samples)))));
+        self.spawn("speed", move || Done::Lab(LabDone::Speed(Box::new(read_speed(&root, &state, &setup, samples, true)))));
     }
 
     pub(super) fn lab_done(&mut self, done: LabDone) {
@@ -496,12 +514,13 @@ impl App {
             }
             LabAct::Base(id) => self.lab.base = Some(id),
             LabAct::Export => {
-                let root = self.root.clone()?;
-                let d = Dossier { report: self.lab.report.as_ref(), techs: &self.lab.techs, files: &self.lab.files, findings: &self.lab.findings, matches: &self.lab.matches };
-                let game = larp_launcher::native_setup::recorded_source(&root);
-                let done = dossier::write(&self.state, &root, game.as_deref(), &d);
+                let done = self.write_dossier()?;
                 self.lab_done(LabDone::Exported(done));
             }
+            LabAct::Send => match self.write_dossier()? {
+                Ok(path) => self.dialog = Some(Dialog::Send(path)),
+                Err(e) => self.fail("O relatório não foi salvo", &e),
+            },
             LabAct::Mode(mode) => {
                 self.prefs.visual = mode;
                 self.store_prefs();
