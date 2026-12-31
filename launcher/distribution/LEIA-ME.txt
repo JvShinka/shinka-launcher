@@ -1,16 +1,24 @@
-LEIA-ME DO SHINKA LAUNCHER
+LEIA-ME DO SHINKA
 
 O que é
-Um launcher para instalações do LarpMoreBetter. Este pacote traz só o launcher: nem o jogo, nem o motor.
+O Shinka prepara e abre no PC a sua cópia do jogo. Este pacote já traz tudo o que ele precisa: o launcher, os
+dois motores e as bibliotecas. O jogo não vem junto: você usa a sua própria cópia.
 
 Como usar
-1. Extraia o ZIP inteiro. Não abra de dentro dele.
-2. Se você já usa o Shinka, feche-o e ponha o ShinkaLauncher.exe novo no lugar do antigo. As suas
-   configurações e jogos salvos continuam.
-3. Se é a primeira vez, abra o ShinkaLauncher.exe e escolha a pasta do jogo já preparado.
+1. Extraia o ZIP inteiro para uma pasta sua, em um disco com espaço. Não abra de dentro do ZIP.
+2. Abra o ShinkaLauncher.exe. Ele procura a pasta do jogo sozinho, a que tem o game_scarlett_master.exe.
+   Se não encontrar, ele avisa e você escolhe a pasta.
+3. Siga as perguntas e clique em jogar. Na primeira vez o jogo é preparado, o que demora e ocupa espaço. A tela
+   mostra quanto. Depois disso ele abre direto.
+
+A pasta original do jogo só é lida: nada nela é mudado. Deixe-a onde está, porque o jogo continua usando os
+arquivos dela. Se você mudar essa pasta de lugar, o Shinka avisa e procura de novo.
+
+Para atualizar
+Feche o Shinka e extraia o ZIP novo por cima da pasta antiga. As suas configurações e jogos salvos continuam.
 
 Requisitos
-Windows 10 22H2 ou 11 de 64 bits, processador com AVX2 e placa com Direct3D 12.
+Windows 10 22H2 ou 11 de 64 bits, processador com AVX2, placa com Direct3D 12 e cerca de 80 GB livres.
 Foi testado em poucos PCs. Pode não funcionar em todos.
 
 Aviso do Windows ou do antivírus
@@ -23,5 +31,6 @@ O Shinka só usa a internet quando você clica para isso. Os detalhes estão em 
 está como remover tudo.
 
 Licença
-Software livre, sob a GPL-3.0 (LICENSE.txt), baseado no LarpMoreBetter e no larp-frontier (CREDITOS.txt).
-O código-fonte está em https://github.com/JvShinka/shinka-launcher
+Software livre, sob a GPL-3.0 (LICENSE.txt). Os autores e projetos em que ele se baseia estão em CREDITOS.txt,
+e as bibliotecas em THIRD-PARTY.txt, LICENCAS-RUST.txt e na pasta licencas.
+O código-fonte está em https://github.com/JvShinka/shinka-launcher e, em cada versão, no arquivo de código-fonte.

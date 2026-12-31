@@ -4,11 +4,11 @@ Copyright (C) 2026 os autores do Shinka e dos projetos em que ele se baseia
 Software livre, sob a GNU General Public License versão 3 (arquivo LICENSE). Sem nenhuma garantia.
 
 Baseado no LarpMoreBetter e no larp-frontier, sob GPL-3.0-or-later. A lista de autores e mudanças
-está em CREDITS.md. As bibliotecas do programa estão em
-LICENCAS-RUST.txt, no pacote. Os componentes do pacote completo estão em THIRD-PARTY.txt, no código-fonte.
+está em CREDITS.md e, para o render nativo, em nativo/ATTRIBUTION.md. As bibliotecas estão em THIRD-PARTY.txt e
+LICENCAS-RUST.txt. As que são de outros fabricantes seguem a licença de cada um, e não a GPL.
 
 O programa usa a fonte Inter (Copyright 2016 The Inter Project Authors), sob a SIL Open Font License 1.1.
-O texto está em launcher/assets/fonts/Inter-LICENSE.txt e, no pacote, em LICENCA-FONTE-INTER.txt.
+O texto está em launcher/assets/fonts/Inter-LICENSE.txt e, no pacote, em licencas/FONTE-INTER.txt.
 
 Projeto independente, sem vínculo com os donos de qualquer jogo, console ou marca citada.
 Nenhum arquivo de jogo faz parte deste projeto.

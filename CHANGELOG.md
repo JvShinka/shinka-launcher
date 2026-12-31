@@ -5,6 +5,8 @@ As versões seguem o formato maior.menor.correção. O launcher, o motor e o for
 ## 1.5.0
 
 ### Novo
+- **O Shinka agora é independente e portátil**: o pacote traz o launcher, os dois motores, as ferramentas e as bibliotecas. Só é preciso ter a pasta do jogo.
+- **Acha o jogo sozinho**: na primeira vez, procura a pasta do `game_scarlett_master.exe` nos discos. Se não encontrar, avisa e deixa escolher. Se a pasta mudar de lugar, avisa antes de iniciar e procura de novo.
 - **Prontidão de desempenho**: tomada, bateria, economia de energia, modo e plano do Windows e a placa escolhida para o jogo. O que não dá para ler aparece como não verificado.
 - **Recomendação para este PC**: leva em conta a memória e a geração da placa, a tela, a RAM e o processador, e explica o motivo.
 - **SVPI (Shinka Visual Performance Intelligence)**: usa a última partida para sugerir mudanças pequenas, mede antes e depois e desfaz com um clique. Vem desligado.

@@ -1,9 +1,11 @@
 # Shinka Launcher
 
-Launcher leve para Windows, escrito em Rust, para instalações do [LarpMoreBetter](https://github.com/larp-more-better/larp-more-better).
+Prepara e abre no PC a sua cópia do jogo. O pacote é completo e portátil: traz o launcher, dois motores Direct3D 12 e as bibliotecas de vídeo. Só falta a pasta do jogo, que o Shinka procura sozinho.
 
 ## O que ele faz
 
+- Acha a pasta do jogo sozinho, ou avisa que não encontrou e deixa você escolher.
+- Prepara o jogo na pasta do Shinka. A pasta original só é lida.
 - Lê o PC em que está: processador AMD ou Intel, placa NVIDIA, AMD ou Intel, memória, disco, Windows e tela.
 - Mostra o que está faltando: versão do driver de vídeo, pacote de chipset, bibliotecas e requisitos do motor.
 - Aponta a página oficial do fabricante. Não instala nem altera drivers e não diz se há versão mais nova.
@@ -13,7 +15,7 @@ Launcher leve para Windows, escrito em Rust, para instalações do [LarpMoreBett
 
 ## Requisitos
 
-Windows 10 22H2 ou 11 de 64 bits, placa com Direct3D 12 e uma instalação do LarpMoreBetter. O jogo não acompanha este projeto: use a sua própria cópia.
+Windows 10 22H2 ou 11 de 64 bits, processador com AVX2, placa com Direct3D 12 e cerca de 80 GB livres. O jogo não acompanha este projeto: use a sua própria cópia, com o `game_scarlett_master.exe` e os arquivos `.rpf`.
 
 O programa foi testado em poucos PCs. Pode não funcionar em todos.
 
@@ -21,14 +23,16 @@ O executável não tem assinatura digital, então o Windows pode avisar que não
 
 ## Como usar
 
-1. Baixe o ZIP na [página de versões](https://github.com/JvShinka/shinka-launcher/releases), compare o SHA-256 e extraia tudo para uma pasta sua.
-2. Abra o `ShinkaLauncher.exe` e escolha a pasta do jogo já preparado, a que tem o `ShinkaJogo.exe` ou o `larp.exe`.
-3. Em **Otimizar**, veja a recomendação para o seu PC. Nada muda até você clicar em aplicar, e toda mudança pode ser desfeita.
-4. Clique em **INICIAR**, na página inicial.
+1. Baixe o ZIP na [página de versões](https://github.com/JvShinka/shinka-launcher/releases), compare o SHA-256 e extraia tudo para uma pasta sua, em um disco com espaço.
+2. Abra o `ShinkaLauncher.exe`. Ele procura o jogo, pergunta se você quer trazer jogos salvos e sugere os gráficos.
+3. Espere a preparação. Ela só acontece na primeira vez, e a tela mostra o andamento.
+4. Depois disso, é só clicar em **INICIAR**. Em **Otimizar** há a recomendação para o seu PC, e toda mudança pode ser desfeita.
+
+Não apague nem mude de lugar a pasta original: o jogo continua usando os arquivos dela. Se ela mudar, o Shinka avisa e procura de novo.
 
 - **Jogos salvos**: a página **Jogo > Salvos** importa de outras instalações. O arquivo de origem nunca é alterado, e o destino ganha uma cópia de segurança antes.
-- **Dois motores**: algumas instalações trazem o motor normal e o render nativo. As opções experimentais só valem no motor normal. Não há medição que prove que um seja sempre mais rápido.
-- **Atualizar**: feche o launcher e troque o `ShinkaLauncher.exe`. Configurações e jogos salvos continuam.
+- **Dois motores**: o pacote traz o motor normal e o render nativo. As opções experimentais só valem no motor normal. Não há medição que prove que um seja sempre mais rápido.
+- **Atualizar**: feche o launcher e extraia o ZIP novo por cima da pasta antiga. Configurações e jogos salvos continuam.
 - **Remover**: os passos estão em [PRIVACIDADE.md](PRIVACIDADE.md).
 
 ## Problemas comuns
@@ -36,7 +40,8 @@ O executável não tem assinatura digital, então o Windows pode avisar que não
 | O que aparece | O que fazer |
 |---|---|
 | O Windows diz que não conhece o autor | O programa ainda não tem assinatura. Confira o SHA-256 antes de abrir |
-| "Escolha uma instalação primeiro" | Clique em **Escolher pasta** e aponte a pasta do jogo preparado |
+| "Não encontrei o jogo" | Ligue o disco onde ele está e clique em **Procurar**, ou escolha a pasta que tem o `game_scarlett_master.exe` |
+| "Faltam arquivos do Shinka" | Extraia o ZIP inteiro, e não só o `ShinkaLauncher.exe` |
 | "Um arquivo do motor foi trocado depois da preparação" | Prepare o jogo de novo ou volte à versão anterior |
 | O jogo não abriu | Abra **Diagnóstico**. **Criar relatório de erros** salva um arquivo neste PC, sem o seu nome nem as suas pastas. Leia antes de enviar a alguém |
 
@@ -48,9 +53,11 @@ Precisa do Rust 1.98.1, do Visual Studio 2022 Build Tools (C++) e do Windows SDK
 cargo build --release --locked --manifest-path launcher/Cargo.toml -p shinka-launcher
 ```
 
+Este repositório tem o código do launcher. O dos motores e das ferramentas acompanha cada versão, no arquivo de código-fonte, com os scripts de compilação.
+
 ## Licença e créditos
 
-GPL-3.0 (arquivo [LICENSE](LICENSE)). Baseado no LarpMoreBetter e no larp-frontier; veja [CREDITS.md](CREDITS.md), [THIRD-PARTY.txt](THIRD-PARTY.txt) e [NOTICE](NOTICE).
+GPL-3.0 (arquivo [LICENSE](LICENSE)). Os projetos em que o Shinka se baseia estão em [CREDITS.md](CREDITS.md). As bibliotecas estão em [THIRD-PARTY.txt](THIRD-PARTY.txt) e o aviso legal em [NOTICE](NOTICE).
 
 Projeto independente, sem vínculo com os donos de qualquer jogo, console ou marca. Não inclui arquivos de jogo.
 

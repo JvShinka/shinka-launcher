@@ -107,7 +107,12 @@ pub fn body(app: &App, c: &mut Canvas, a: Rect, popup: &mut Popup) -> f32 {
 }
 
 fn nothing(app: &App, c: &mut Canvas, a: Rect) -> f32 {
-    let _ = app;
+    if app.own.is_some() {
+        c.text("O jogo ainda não foi preparado", a.x, a.y + 24.0, HEAD, TEXT);
+        let y = a.y + 54.0 + c.wrap("Esta página abre depois da preparação. O Shinka só precisa da pasta do jogo.", a.x, a.y + 54.0, a.w.min(620.0), BODY, SOFT) + 16.0;
+        button_row(c, a.x, y, &[("Preparar o jogo", Look::Primary, Act::Begin)]);
+        return y + 58.0 - a.y;
+    }
     c.text("Escolha uma instalação primeiro", a.x, a.y + 24.0, HEAD, TEXT);
     let y = a.y + 54.0 + c.wrap("Esta página lê os arquivos da instalação preparada, a pasta que tem o ShinkaJogo.exe.", a.x, a.y + 54.0, a.w.min(620.0), BODY, SOFT) + 16.0;
     button_row(c, a.x, y, &[("Escolher pasta", Look::Primary, Act::PickFolder), ("Ver sugestões", Look::Quiet, Act::Go(Page::Install))]);

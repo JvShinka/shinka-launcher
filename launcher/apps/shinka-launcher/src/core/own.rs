@@ -68,7 +68,9 @@ pub fn examine(root: &Path) -> Option<Own> {
     let root = larp_launcher::resolved_root(root).ok()?;
     let outdated = outdated(&root, &package).unwrap_or(false);
     let newer = super::update::waiting(&package).map(|(_, p)| p.version);
-    let missing = package.files.into_keys().filter(|f| !root.join(f).is_file()).collect();
+    // The texts are for reading: without one everything still works.
+    let text = |f: &str| f.ends_with(".txt") || f.ends_with(".md");
+    let missing = package.files.into_keys().filter(|f| !text(f) && !root.join(f).is_file()).collect();
     let textures = SetupJournal::load(&root).ok().flatten().is_some_and(|j| j.textures.finished.is_some());
     Some(Own { prepared: textures && install::check(&root).is_ok(), outdated, newer, missing, root })
 }
@@ -321,7 +323,8 @@ pub fn prepare(own: &Path, job: &Job, runner: &dyn ToolRunner, cancel: &AtomicBo
 /// The reason a tool gave, without the command line it ran. The whole text stays in the logs.
 pub fn reason(error: &anyhow::Error) -> String {
     let text = format!("{error:#}");
-    let Some(said) = text.rsplit_once("stderr:").map(|(_, said)| said) else { return text };
+    let said = text.rsplit_once("stderr:").or_else(|| text.contains(" stopped with exit code ").then(|| text.rsplit_once("ERROR:"))?);
+    let Some((_, said)) = said else { return text };
     let said = said.split("stdout:").next().unwrap_or_default().trim();
     let said = said.strip_prefix("Error:").unwrap_or(said).trim();
     if said.is_empty() { text } else { format!("Uma ferramenta parou com este erro: {said}. O registro completo está em logs\\native-setup.log.") }
@@ -480,6 +483,8 @@ mod tests {
         let broken = Stand { broken: true, ..Stand::default() };
         let failed = prepare(&b.own, &b.job, &broken, &AtomicBool::new(false), &mut |_| ()).unwrap_err();
         let said = reason(&failed);
+        let plain = reason(&anyhow::anyhow!("larp-convert.exe stopped with exit code 1. ERROR: resolving x.dll"));
+        assert!(plain.starts_with("Uma ferramenta parou com este erro: resolving x.dll."), "{plain}");
         assert!(said.contains("listas diferentes") && !said.contains("scarlett-gut"), "{said}");
         assert!(!examine(&b.own).unwrap().prepared);
         let mut steps = Vec::new();

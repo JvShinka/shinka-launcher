@@ -1,4 +1,4 @@
-//! The first start: where the game is, saved games of another port, the graphics. "Jogar" does the rest.
+//! The first start: where the game is (found by itself when it can be), saved games of another port, the graphics. "Jogar" does the rest.
 //! Only a package that was never prepared shows it.
 use super::{lab::LabDone, *};
 use crate::core::{
@@ -112,7 +112,7 @@ pub(super) enum FirstDone {
 
 fn read_game(dir: &Path, own: &Path) -> Result<Game, String> {
     let title = larp_launcher::native_setup::inspect_source(dir)
-        .map_err(|e| format!("O jogo não foi reconhecido nesta pasta. Escolha a que tem o executável e os arquivos .rpf. Detalhe: {e:#}"))?;
+        .map_err(|e| games::why(&e))?;
     Ok(Game { need: title.texture_bytes + title.texture_bytes / 10 + (3 << 30), free: own::free_space(own) })
 }
 
@@ -171,6 +171,9 @@ impl App {
             fetch: Arc::default(),
         });
         self.first_machine();
+        // The game is looked for at once. Another installation may still know where it is.
+        self.act(Act::FindGame);
+        self.first_game();
     }
 
     pub(super) fn first_machine(&mut self) {

@@ -9,7 +9,7 @@ use super::{
 };
 use crate::{
     app::{Act, App, first::{First, FirstAct, Stage}, plural},
-    core::{optimizer::suits, perf, ports::Found, presets::Preset},
+    core::{games::EXE, optimizer::suits, perf, ports::Found, presets::Preset},
 };
 use larp_ui::primitives::Rect;
 use std::sync::atomic::Ordering;
@@ -88,8 +88,17 @@ fn foot(c: &mut Canvas, a: Rect, back: Option<Stage>, next: (&str, Option<Act>))
 }
 
 fn game(app: &App, f: &First, c: &mut Canvas, a: Rect) {
-    let mut y = ask(c, a, "Onde está o seu jogo?", "Escolha a pasta do jogo, a que tem o executável e os arquivos .rpf. O Shinka só lê essa pasta: nada nela é mudado.");
     let source = app.game_source();
+    let seeking = app.busy("find-game");
+    let good: Vec<_> = app.games.iter().flatten().filter(|g| g.problem.is_none()).collect();
+    let (title, text) = match (&source, &f.game) {
+        (None, _) if seeking => ("Procurando o seu jogo…", format!("Olhando os nomes das pastas nos discos deste PC, à procura do {EXE}. Leva alguns segundos e nada é enviado.")),
+        (None, _) if app.games.is_some() => ("Não encontrei o jogo neste PC", format!("Procurei o {EXE} nos discos internos. Se o jogo está compactado, extraia primeiro. Se está em um disco externo, escolha a pasta.")),
+        (Some(_), Some(Ok(_))) if good.len() > 1 => ("Encontrei mais de um jogo", "Confira qual pasta usar. O Shinka só lê essa pasta: nada nela é mudado.".into()),
+        (Some(p), Some(Ok(_))) if good.iter().any(|g| &g.path == p) => ("Encontrei o seu jogo", "Se for este, é só continuar. O Shinka só lê essa pasta: nada nela é mudado.".into()),
+        _ => ("Onde está o seu jogo?", format!("Escolha a pasta do jogo, a que tem o {EXE} e os arquivos .rpf. O Shinka só lê essa pasta: nada nela é mudado.")),
+    };
+    let mut y = ask(c, a, title, &text);
     let r = Rect::new(a.x, y, a.w, 86.0);
     let bad = matches!(&f.game, Some(Err(_))) && source.is_some();
     card(c, r, if bad { Tint::Bad } else { Tint::Plain });
@@ -98,11 +107,12 @@ fn game(app: &App, f: &First, c: &mut Canvas, a: Rect) {
     let bw = button_width(c, label, false);
     let line = match &source {
         Some(p) => p.display().to_string(),
+        None if seeking => "Procurando…".into(),
         None => "Nenhuma pasta escolhida".into(),
     };
     c.fit(&line, r.x + 68.0, r.y + 20.0, r.w - bw - 110.0, LABEL, TEXT);
     let status = match (&source, &f.game) {
-        (None, _) => "Dentro dela há um executável grande e vários arquivos .rpf.",
+        (None, _) => "O Shinka não traz o jogo: use a sua própria cópia.",
         (_, None) => "Lendo a pasta…",
         (_, Some(Ok(_))) => "Jogo reconhecido.",
         (_, Some(Err(_))) => "Esta pasta não serve.",
@@ -123,6 +133,14 @@ fn game(app: &App, f: &First, c: &mut Canvas, a: Rect) {
             c.wrap(&format!("O jogo será preparado em {own} e vai ocupar até {}.{free}{end}", gib(g.need)), a.x, y, a.w, BODY, if short { CLAY } else { SOFT });
         }
         _ => {}
+    }
+    y += 56.0;
+    for other in good.iter().filter(|g| Some(&g.path) != source.as_ref()).take(2) {
+        option(c, Rect::new(a.x, y, a.w, 58.0), false, "Usar esta outra pasta", &other.path.display().to_string(), Act::UseSource(other.path.clone()));
+        y += 66.0;
+    }
+    if !seeking && (source.is_none() || matches!(&f.game, Some(Err(_)))) {
+        link(c, "Procurar de novo", a.x, y, Act::FindGame);
     }
     let label = "Ir para o launcher completo";
     let lw = c.measure(label, LABEL);

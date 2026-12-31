@@ -12,6 +12,7 @@ pub mod features;
 pub mod fetch;
 #[cfg(test)]
 pub mod fixture;
+pub mod games;
 pub mod guard;
 pub mod health;
 pub mod install;

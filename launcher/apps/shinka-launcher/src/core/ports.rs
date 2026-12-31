@@ -36,7 +36,7 @@ const NAMES: [(&str, &str); 11] = [
     ("native-vi", "Native-VI"),
 ];
 /// Folders of Windows and of programs, where no port keeps anything.
-const SKIP: [&str; 9] = ["windows", "programdata", "program files", "program files (x86)", "recovery", "system volume information", "node_modules", "perflogs", "msocache"];
+pub(super) const SKIP: [&str; 9] = ["windows", "programdata", "program files", "program files (x86)", "recovery", "system volume information", "node_modules", "perflogs", "msocache"];
 const PATIENCE: Duration = Duration::from_secs(10);
 
 fn port(holder: &Path) -> String {
@@ -51,7 +51,7 @@ fn port(holder: &Path) -> String {
     last(holder)
 }
 
-fn folders(dir: &Path) -> impl Iterator<Item = PathBuf> {
+pub(super) fn folders(dir: &Path) -> impl Iterator<Item = PathBuf> {
     // A link is not a folder here: it could lead back to a place already seen.
     fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path())
 }
@@ -93,7 +93,7 @@ fn probe(dir: &Path, seen: &mut HashSet<PathBuf>, out: &mut Vec<Found>) {
     }
 }
 
-fn drives() -> Vec<PathBuf> {
+pub(super) fn drives() -> Vec<PathBuf> {
     use windows::{Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives}, core::HSTRING};
     let mask = unsafe { GetLogicalDrives() };
     (0..26u8)

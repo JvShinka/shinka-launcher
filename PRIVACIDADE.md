@@ -19,7 +19,8 @@ Nas duas respostas continuam guardados neste PC, porque o launcher precisa deles
 ## O que ele lê neste PC
 
 - Placa de vídeo, driver, processador, memória, disco, tela, Windows e estado de energia, para dizer se o jogo pode abrir e sugerir gráficos.
-- A pasta do jogo que você escolheu. A cópia original é só lida.
+- Os nomes das pastas dos seus discos, à procura do `game_scarlett_master.exe`, na primeira vez e quando você clica em procurar. Nada disso é gravado nem enviado.
+- A pasta do jogo que você confirmou. A cópia original é só lida.
 - O registro que o próprio jogo grava, para mostrar o desempenho da última partida, se você respondeu **Sim**.
 - Os contadores do Windows, uma vez por segundo durante a partida, só se você ligar a **Medição detalhada**.
 - Outras pastas, à procura de jogos salvos, só se você clicar em procurar.

@@ -1244,6 +1244,88 @@ fn the_first_start_asks_three_things_and_nothing_else() {
 }
 
 #[test]
+fn the_first_start_finds_the_game_by_itself_or_says_it_did_not() {
+    use first::{FirstAct, Stage};
+    let (mut b, game, _) = newcomer();
+    b.app.settle();
+    b.draw();
+    assert_eq!((b.app.games.clone(), b.app.source.clone()), (Some(Vec::new()), None));
+    assert!(b.app.targets().iter().any(|t| t.act == Act::PickSource) && !b.app.first_ready());
+    // The person extracts the game and asks again.
+    b.app.places = Some(vec![(game.parent().unwrap().to_owned(), 2)]);
+    b.click(Act::FindGame);
+    b.app.settle();
+    assert_eq!(b.app.source.as_ref(), Some(&game));
+    assert!(b.app.first_ready());
+    b.click(Act::First(FirstAct::To(Stage::Saves)));
+    // A second copy is offered, never chosen in place of the person.
+    let other = game.with_file_name("outra cópia");
+    fixture::source(&other);
+    b.app.act(Act::First(FirstAct::To(Stage::Game)));
+    b.app.act(Act::FindGame);
+    b.app.settle();
+    assert_eq!(b.app.source.as_ref(), Some(&game));
+    b.click(Act::UseSource(other.clone()));
+    b.app.settle();
+    assert_eq!(b.app.source, Some(other));
+    // Leaving the questions is not a dead end.
+    b.app.act(Act::First(FirstAct::Skip));
+    b.app.act(Act::Go(Page::Home));
+    b.click(Act::Begin);
+    assert!(b.app.first.is_some());
+}
+
+#[test]
+fn a_game_that_is_gone_is_said_before_starting_and_looked_for() {
+    let mut b = bench(true);
+    let game = b.root.with_file_name("jogo");
+    fixture::source(&game);
+    fixture::prepared_with(&b.root, b"executavel", Some(&game));
+    b.app.act(Act::Refresh);
+    b.app.settle();
+    assert_eq!(b.app.lost, None);
+    fs::rename(&game, b.root.with_file_name("mudou")).unwrap();
+    b.app.act(Act::Refresh);
+    b.app.settle();
+    assert_eq!(b.app.lost, Some(game));
+    b.app.act(Act::Go(Page::Home));
+    b.draw();
+    assert!(!b.app.targets().iter().any(|t| t.act == Act::Play), "sem o jogo não há o que iniciar");
+    assert!(b.app.targets().iter().any(|t| t.act == Act::PickSource));
+    assert!(b.app.act(Act::Play).is_none());
+    assert!(b.app.toast.as_ref().unwrap().text.contains("game_scarlett_master.exe"));
+    b.click(Act::FindGame);
+    b.app.settle();
+    assert!(b.app.toast.as_ref().unwrap().text.starts_with("Não encontrei"));
+    // A folder that is not Shinka's own is never prepared from here.
+    b.app.places = Some(vec![(b.root.parent().unwrap().to_owned(), 1)]);
+    b.click(Act::FindGame);
+    b.app.settle();
+    assert!(b.app.preparing.is_none() && b.app.toast.as_ref().unwrap().text.contains("mudou"));
+}
+
+#[test]
+fn a_game_that_moved_is_found_and_shinkas_own_folder_follows_it() {
+    let (mut b, game, _) = newcomer();
+    fixture::prepared_with(&b.root, b"executavel", Some(&game));
+    b.app.first = None;
+    b.app.root = Some(b.root.clone());
+    b.app.own = Some(own::Own { root: b.root.clone(), missing: Vec::new(), prepared: true, outdated: false, newer: None });
+    let moved = game.with_file_name("mudou");
+    fs::rename(&game, &moved).unwrap();
+    b.app.act(Act::Refresh);
+    b.app.settle();
+    assert_eq!(b.app.lost, Some(game));
+    b.app.places = Some(vec![(moved.parent().unwrap().to_owned(), 2)]);
+    // The own folder is adjusted by itself, whatever page is open.
+    b.app.act(Act::Go(Page::Install));
+    b.app.act(Act::FindGame);
+    b.app.settle();
+    assert_eq!(b.app.source, Some(moved));
+    assert!(b.app.preparing.is_some() || b.app.prepare_error.is_some(), "começou a preparar");
+}
+
+#[test]
 fn the_first_steps_fit_every_window_and_leave_once_prepared() {
     use first::{FirstAct, Game, Stage};
     let (mut b, game, _) = newcomer();

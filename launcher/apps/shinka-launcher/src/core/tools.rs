@@ -1,4 +1,4 @@
-//! The LarpMoreBetter distribution folder: the original launcher and the preparation tools.
+//! The folder of another distribution: its own launcher and the preparation tools.
 //! Optional and independent of the installation. Only functions Shinka does not have yet use it.
 use larp_launcher::native_setup::{GENERATIONS, LAUNCHER_EXE, TOOLS_DIR};
 use std::path::{Path, PathBuf};

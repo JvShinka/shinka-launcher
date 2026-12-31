@@ -110,12 +110,15 @@ fn play(app: &App, c: &mut Canvas, r: Rect, popup: &mut Popup) {
     let install = app.install.as_ref();
     let (playing, preparing) = blocked(app);
     let (title, line, tint) = match (app.root.is_some(), install) {
-        (false, _) => ("ESCOLHA A INSTALAÇÃO", "Aponte a pasta preparada, a que tem o ShinkaJogo.exe.".to_owned(), Tint::Advice),
+        (false, _) if app.own.is_some() => ("FALTA PREPARAR O JOGO", "O Shinka só precisa da pasta do jogo. O resto ele faz.".to_owned(), Tint::Advice),
+        (false, _) => ("FALTAM ARQUIVOS DO SHINKA", "Aqui só há o ShinkaLauncher.exe. Extraia o ZIP inteiro em uma pasta e abra por lá.".to_owned(), Tint::Bad),
         (true, None) => ("LENDO A INSTALAÇÃO", "Conferindo versão, texturas e configurações.".to_owned(), Tint::Plain),
         (true, Some(_)) if app.phase().starting() => ("INICIANDO O JOGO", format!("{}…", app.phase().text()), Tint::Plain),
         (true, Some(_)) if playing => ("JOGO EM EXECUÇÃO", "As configurações ficam só para leitura até você fechar o jogo.".to_owned(), Tint::Good),
         (true, Some(_)) if preparing => ("PREPARANDO O JOGO", "A preparação do jogo está em andamento nesta instalação.".to_owned(), Tint::Advice),
         (true, Some(_)) if app.preparing.is_some() => ("PREPARANDO A PASTA", "Acompanhe na página Instalação.".to_owned(), Tint::Advice),
+        (true, Some(_)) if app.busy("find-game") => ("PROCURANDO O JOGO", "Olhando os nomes das pastas nos discos deste PC.".to_owned(), Tint::Advice),
+        (true, Some(_)) if let Some(dir) = &app.lost => ("NÃO ENCONTREI O JOGO", format!("O {} não está mais em {}.", crate::core::games::EXE, dir.display()), Tint::Bad),
         (true, Some(_)) if app.outdated() => ("MOTOR NOVO", "Falta preparar a pasta uma vez. Leva cerca de um minuto.".to_owned(), Tint::Advice),
         (true, Some(i)) => match i.ready() {
             Ready::Yes => ("PRONTO PARA JOGAR", summary(app), Tint::Good),
@@ -155,8 +158,15 @@ fn play(app: &App, c: &mut Canvas, r: Rect, popup: &mut Popup) {
     let by = under + 108.0;
     let half = (w - 18.0) * 0.5;
     let first = Rect::new(x, by, half, 56.0);
-    if app.root.is_none() {
+    let lost = app.lost.is_some() && !playing && !preparing && app.preparing.is_none();
+    if app.root.is_none() && app.own.is_some() {
+        icon_button(c, first, icons::START, "PREPARAR O JOGO", Look::Primary, Act::Begin);
+    } else if app.root.is_none() {
         icon_button(c, first, icons::FOLDER, "ESCOLHER PASTA", Look::Primary, Act::PickFolder);
+    } else if lost && app.busy("find-game") {
+        disabled(c, first, "PROCURANDO");
+    } else if lost {
+        icon_button(c, first, icons::REFRESH, "PROCURAR O JOGO", Look::Primary, Act::FindGame);
     } else if ready && app.outdated() && app.preparing.is_none() {
         icon_button(c, first, icons::REFRESH, "PREPARAR", Look::Primary, Act::Prepare);
     } else if ready && app.preparing.is_none() {
@@ -166,7 +176,12 @@ fn play(app: &App, c: &mut Canvas, r: Rect, popup: &mut Popup) {
     } else {
         disabled(c, first, if app.phase().starting() { "INICIANDO" } else if playing { "EM EXECUÇÃO" } else { "INICIAR" });
     }
-    icon_button(c, Rect::new(x + half + 18.0, by, half, 56.0), icons::GEAR, "OTIMIZAR PARA MEU PC", Look::Advice, Act::Go(Page::Optimize));
+    let second = Rect::new(x + half + 18.0, by, half, 56.0);
+    if lost {
+        icon_button(c, second, icons::FOLDER, "ESCOLHER A PASTA", Look::Advice, Act::PickSource);
+    } else {
+        icon_button(c, second, icons::GEAR, "OTIMIZAR PARA MEU PC", Look::Advice, Act::Go(Page::Optimize));
+    }
 
     let y = by + 56.0 + 22.0;
     c.rule(x, y, w, skin::edge().alpha(0.7));
@@ -484,7 +499,9 @@ fn notices(app: &App) -> Vec<Notice> {
             }
         }
     }
-    if app.root.is_none() {
+    if app.root.is_none() && app.own.is_some() {
+        add(Tint::Advice, "Jogo ainda não preparado", "O Shinka procura a pasta do jogo e prepara tudo uma vez.", Some(("Preparar o jogo", Act::Begin)));
+    } else if app.root.is_none() {
         add(Tint::Advice, "Nenhuma instalação escolhida", "Escolha a pasta para ver o estado.", Some(("Ver sugestões", Act::Go(Page::Install))));
     } else if !app.writable() {
         add(Tint::Advice, "Gravação desativada", "Para salvar ajustes ou jogar, ligue de novo.", Some(("Liberar gravação", Act::AllowWrites)));

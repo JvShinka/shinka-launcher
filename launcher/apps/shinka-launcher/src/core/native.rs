@@ -162,7 +162,7 @@ pub fn command(root: &Path) -> Result<Command> {
     let doc = LmbDoc::parse(&read(&root.join("lmb.toml"))?);
     let source = native_setup::recorded_source(root).context("A pasta do jogo de origem não é conhecida")?;
     let game = source.join(GAME);
-    ensure!(game.is_file(), "{} não foi encontrado", game.display());
+    ensure!(game.is_file(), "Não encontrei o {GAME} em {}", source.display());
     let data = data(root, &cfg, &doc)?;
     let (cache, logs) = (folder.join("cache"), root.join("logs"));
     fs::create_dir_all(&cache)?;
@@ -288,7 +288,7 @@ mod tests {
         assert!(!available(&root) && command(&root).is_err());
         fs::create_dir_all(root.join(FOLDER)).unwrap();
         fs::write(root.join(FOLDER).join(STARTER), b"x").unwrap();
-        assert!(command(&root).unwrap_err().to_string().contains("não foi encontrado"));
+        assert!(command(&root).unwrap_err().to_string().contains("Não encontrei o"));
         fs::create_dir_all(&game).unwrap();
         fs::write(game.join(GAME), b"jogo").unwrap();
         let before = (fixture::listing(&root.join("data")), fixture::listing(&game));

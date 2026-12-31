@@ -86,17 +86,23 @@ fn first_shots(app: &mut App, save: &dyn Fn(&mut App, &str) -> Result<()>) -> Re
     use app::first::{FirstAct, Game, Stage, Trouble};
     let set = |app: &mut App, change: &dyn Fn(&mut app::first::First)| app.first.as_mut().into_iter().for_each(change);
     app.source = None;
+    app.near.clear();
+    app.prefs.installs.clear();
+    app.games = Some(Vec::new());
     set(app, &|f| f.game = None);
-    save(app, "01-jogo")?;
+    save(app, "01-não achou")?;
     app.source = Some("D:\\Jogos\\GTA VI".into());
-    set(app, &|f| f.game = Some(Err("O jogo não foi reconhecido nesta pasta. Escolha a que tem o executável e os arquivos .rpf.".into())));
+    set(app, &|f| f.game = Some(Err("Não encontrei o game_scarlett_master.exe nesta pasta. Escolha a pasta do jogo, a que tem esse arquivo e os .rpf.".into())));
     save(app, "02-pasta errada")?;
+    app.games = Some(vec![core::games::Seen { path: "D:\\Jogos\\GTA VI".into(), problem: None }]);
     set(app, &|f| f.game = Some(Ok(Game { need: 72 << 30, free: Some(310 << 30) })));
-    save(app, "03-jogo certo")?;
+    save(app, "03-achou")?;
+    app.games.iter_mut().for_each(|g| g.push(core::games::Seen { path: "E:\\Outra cópia".into(), problem: None }));
+    save(app, "03b-achou dois")?;
     app.act(Act::First(FirstAct::To(Stage::Saves)));
     set(app, &|f| f.found = Some(Vec::new()));
     save(app, "04-sem saves")?;
-    let found: Vec<_> = ["Tequila", "LarpMoreBetter", "Suspect Native", "Darner", "Vodka", "Hustler"]
+    let found: Vec<_> = ["Tequila", "Frontier", "Suspect Native", "Darner", "Vodka", "Hustler"]
         .into_iter()
         .enumerate()
         .map(|(i, port)| core::ports::Found { path: format!("C:\\Exemplo\\{port}\\data\\7952987A\\saves").into(), port: port.into(), games: 3 - i.min(2), modified: 1_798_000_000 - i as u64 * 90_000 })

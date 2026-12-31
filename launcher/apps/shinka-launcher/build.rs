@@ -35,7 +35,7 @@ BEGIN
       VALUE "FileDescription", "Shinka Launcher\0"
       VALUE "FileVersion", "@DOTS@\0"
       VALUE "InternalName", "ShinkaLauncher\0"
-      VALUE "LegalCopyright", "GPL-3.0. Based on LarpMoreBetter.\0"
+      VALUE "LegalCopyright", "GPL-3.0. Autores em CREDITOS.txt.\0"
       VALUE "OriginalFilename", "ShinkaLauncher.exe\0"
       VALUE "ProductName", "Shinka Launcher\0"
       VALUE "ProductVersion", "@SHORT@\0"

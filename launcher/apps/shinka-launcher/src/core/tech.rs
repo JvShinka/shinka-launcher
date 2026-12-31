@@ -185,7 +185,7 @@ const RULES: [Rule; 16] = [
     rule("XeSS Frame Generation", "Intel", "", "xess", ""),
     rule("XeLL", "Intel", "", "xess", ""),
     rule("DirectStorage", "Microsoft", "", "directstorage", ""),
-    rule("DittoSR", "Projeto LMB", "", "", ""),
+    rule("DittoSR", "Código aberto", "", "", ""),
 ];
 
 pub fn matrix(card: Option<&Card>, files: &[Seen], asked: &Asked, seen: &Session) -> Vec<Tech> {

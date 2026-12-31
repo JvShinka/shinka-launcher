@@ -6,6 +6,7 @@ use crate::{
         guard::{self, Block, Refused},
         health,
         cover,
+        games::{self, Seen},
         install::{self, Install, Kind, Refusal},
         launch::{self, Launch},
         launching::{self, Phase},
@@ -209,6 +210,10 @@ pub enum Act {
     PickTools,
     UseTools(PathBuf),
     ForgetTools,
+    /// Looks for the game in the disks of this PC.
+    FindGame,
+    /// Opens the first steps again.
+    Begin,
     PickSource,
     UseSource(PathBuf),
     Bring(Part),
@@ -387,7 +392,8 @@ type Stored = (Box<Settings>, Option<String>, Vec<SnapshotInfo>);
 
 enum Done {
     Machine(Box<Machine>),
-    Install(Box<Install>, Result<Box<Settings>, String>, Vec<SnapshotInfo>),
+    Install(Box<Install>, Result<Box<Settings>, String>, Vec<SnapshotInfo>, Option<PathBuf>),
+    Games(Vec<Seen>),
     Activity(Vec<Block>),
     Saved(Result<Stored>, Purpose),
     Health(Box<Result<HealthReport, String>>, Vec<frontier::Guardrail>),
@@ -454,6 +460,12 @@ pub struct App {
     /// The folder Shinka runs from, when it is a complete package.
     pub own: Option<Own>,
     pub source: Option<PathBuf>,
+    /// The game folders found in this PC. None until a search ends.
+    pub games: Option<Vec<Seen>>,
+    /// Where the game was when it was prepared, if it is not there any more.
+    pub lost: Option<PathBuf>,
+    /// Where to look for the game. None: the usual places of this PC.
+    places: Option<Vec<games::Place>>,
     pub bring: Bring,
     pub preparing: Option<Preparing>,
     pub prepare_error: Option<String>,
@@ -569,6 +581,10 @@ impl App {
             tools: prefs.tools.as_deref().and_then(tools::examine),
             own: None,
             source: None,
+            games: None,
+            lost: None,
+            // A test never reads the disks of the computer it runs on.
+            places: cfg!(test).then(Vec::new),
             bring: Bring { textures: true, settings: true, saves: true },
             preparing: None,
             prepare_error: None,
@@ -737,6 +753,7 @@ impl App {
         self.store_prefs();
         self.root = Some(root);
         self.install = None;
+        self.lost = None;
         self.settings = None;
         self.settings_error = None;
         self.snapshots.clear();
@@ -761,6 +778,7 @@ impl App {
                 Box::new(install::inspect(&root)),
                 Settings::load(&root).map(Box::new).map_err(|e| format!("{e:#}")),
                 store::list_snapshots(&root).unwrap_or_default(),
+                games::lost(&root),
             )
         });
         self.check_activity();
@@ -870,12 +888,14 @@ impl App {
                 self.first_machine();
                 self.first_check();
             }
-            Done::Install(install, settings, snapshots) => {
+            Done::Games(found) => self.games_found(found),
+            Done::Install(install, settings, snapshots, lost) => {
                 if self.install.is_none() {
                     self.log(&format!("Instalação lida em {} ms", self.born.elapsed().as_millis()));
                 }
                 self.install = Some(*install);
                 self.snapshots = snapshots;
+                self.lost = lost;
                 match settings {
                     Ok(s) => {
                         self.settings = Some(*s);
@@ -1345,7 +1365,18 @@ impl App {
                 }
                 None => self.say(Tone::Bad, format!("{} não tem ferramentas que o Shinka reconheça.", path.display())),
             },
+            Act::FindGame if !locked => {
+                let own = self.own.as_ref().map_or_else(PathBuf::new, |o| o.root.clone());
+                self.find_game(self.places.clone().unwrap_or_else(|| games::usual(&own)));
+            }
+            Act::Begin => self.begin_first(),
             Act::PickSource => return Some(Effect::PickSource),
+            // The game moved: the chosen folder is checked and the preparation points to it.
+            Act::UseSource(path) if self.first.is_none() && self.lost.is_some() => {
+                if !locked {
+                    self.find_game(vec![(path, 1)]);
+                }
+            }
             Act::UseSource(path) => {
                 self.prepare_error = None;
                 self.source = Some(path);
@@ -1661,9 +1692,46 @@ impl App {
         self.own.as_ref().and_then(|o| own::repository(&o.root)).unwrap_or_else(|| update::HOME.into())
     }
 
+    fn find_game(&mut self, places: Vec<games::Place>) {
+        let own = self.own.as_ref().map_or_else(PathBuf::new, |o| o.root.clone());
+        self.games = None;
+        self.spawn("find-game", move || Done::Games(games::search(&own, &places)));
+    }
+
+    fn games_found(&mut self, found: Vec<Seen>) {
+        self.log(&format!("Procura do jogo: {}", plural(found.len(), "pasta", "pastas")));
+        let best = found.first().cloned();
+        self.games = Some(found);
+        if let Some(f) = &self.first {
+            // What the person chose, or what is already right, is not replaced.
+            if self.source.is_none() && !matches!(f.game, Some(Ok(_)))
+                && let Some(best) = best
+            {
+                self.source = Some(best.path);
+                self.first_game();
+            }
+        } else if self.lost.is_some() {
+            match best {
+                Some(Seen { path, problem: None }) if self.in_own_folder() => {
+                    self.say(Tone::Good, format!("Encontrei o jogo em {}. Ajustando a pasta do Shinka.", path.display()));
+                    self.source = Some(path);
+                    self.prepare_now();
+                }
+                Some(Seen { path, problem: None }) => self.say(Tone::Info, format!("O jogo está em {}, mas esta instalação não é a do Shinka. Prepare a pasta do Shinka na página Instalação.", path.display())),
+                Some(Seen { problem: Some(e), .. }) => self.say(Tone::Bad, e),
+                None => self.say(Tone::Bad, format!("Não encontrei o {}. Ligue o disco onde o jogo está ou escolha a pasta.", games::EXE)),
+            }
+        }
+    }
+
+    /// Whether the open installation is the prepared folder of this copy of Shinka.
+    fn in_own_folder(&self) -> bool {
+        self.own.as_ref().is_some_and(|o| o.prepared && self.root.as_deref().is_some_and(|r| prefs::same(r, &o.root)))
+    }
+
     /// Whether the package has another engine than the one the game was prepared with.
     pub fn outdated(&self) -> bool {
-        self.own.as_ref().is_some_and(|o| o.prepared && o.outdated && self.root.as_deref().is_some_and(|r| crate::core::prefs::same(r, &o.root)))
+        self.in_own_folder() && self.own.as_ref().is_some_and(|o| o.outdated)
     }
 
     fn prepare_now(&mut self) {
@@ -1673,7 +1741,7 @@ impl App {
             return;
         }
         // A new engine changes only the program: nothing is copied from anywhere else.
-        let from = if self.outdated() { None } else { self.donor() };
+        let from = if own.prepared { None } else { self.donor() };
         let first = self.first.as_ref();
         // The first steps ask everything themselves. Only finished textures are reused without a question.
         let bring = if first.is_some() { Bring { textures: true, settings: false, saves: false } } else { self.bring };
@@ -1744,6 +1812,12 @@ impl App {
         if self.shaders.as_ref().is_some_and(|s| s.lost) {
             self.go(Page::Shaders);
             self.say(Tone::Bad, "A pasta para onde os shaders foram não está acessível. Ligue o disco antes de jogar.");
+            return None;
+        }
+        if let Some(dir) = &self.lost {
+            let text = format!("Não encontrei o {} em {}. Se o jogo está em um disco externo, ligue o disco. Se mudou de lugar, clique em Procurar o jogo.", games::EXE, dir.display());
+            self.go(Page::Home);
+            self.say(Tone::Bad, text);
             return None;
         }
         if self.outdated() {
