@@ -7,7 +7,7 @@ use super::{
     prefs::{Prefs, state_dir},
 };
 use anyhow::{Context, Result};
-use larp_launcher::launch::Step;
+use larp_launcher::launch::{ENGINE_LOG, Step};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -23,9 +23,14 @@ pub fn log_path(state: &Path) -> PathBuf {
     state.join("play.log")
 }
 
-/// What to ask of the normal engine. None leaves its own choice, or the one the person made by hand.
-fn engine_log(records: bool, by_hand: bool) -> Option<&'static str> {
-    (!records && !by_hand).then_some(ERRORS_ONLY)
+/// Without the agreement, asks the normal engine to write only what went wrong. It reaches the game through the launch
+/// service, which drops every inherited `LARP_*`: that is why `LARP_LOG` itself would not work here.
+fn limit_log(cmd: &mut Command, records: bool) {
+    if records {
+        cmd.env_remove(ENGINE_LOG);
+    } else {
+        cmd.env(ENGINE_LOG, ERRORS_ONLY);
+    }
 }
 
 /// Starts the supervisor process.
@@ -42,9 +47,7 @@ pub fn start(state: &Path, root: &Path, hardware: &str) -> Result<Child> {
         .stdin(Stdio::null())
         .stdout(log.try_clone()?)
         .stderr(log);
-    if let Some(level) = engine_log(Prefs::load(state).recording(), std::env::var_os("LARP_LOG").is_some()) {
-        cmd.env("LARP_LOG", level);
-    }
+    limit_log(&mut cmd, Prefs::load(state).recording());
     cmd.spawn().context("Não foi possível abrir o processo da partida")
 }
 
@@ -81,7 +84,12 @@ mod tests {
 
     #[test]
     fn without_the_agreement_the_engine_writes_only_errors() {
-        assert_eq!(engine_log(false, false), Some("warn"));
-        assert_eq!((engine_log(true, false), engine_log(false, true), engine_log(true, true)), (None, None, None));
+        let asked = |records| {
+            let mut cmd = Command::new("x");
+            limit_log(&mut cmd, records);
+            cmd.get_envs().find(|(k, _)| *k == ENGINE_LOG).and_then(|(_, v)| v).map(|v| v.to_string_lossy().into_owned())
+        };
+        assert_eq!((asked(false).as_deref(), asked(true)), (Some("warn"), None));
+        assert!(!ENGINE_LOG.starts_with("LARP_"), "the launch service would drop it");
     }
 }

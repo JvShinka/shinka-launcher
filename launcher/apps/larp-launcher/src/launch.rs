@@ -1774,6 +1774,17 @@ pub enum Step {
     Opened,
 }
 
+/// How much the game may write to its log, as asked by the program that starts it. Every inherited `LARP_*` is
+/// dropped before the game opens, so the request travels under a name of its own.
+pub const ENGINE_LOG: &str = "SHINKA_ENGINE_LOG";
+
+/// A level chosen in lmb.toml still wins.
+fn ask_engine_log(vars: &mut Map<String>, asked: Option<String>) {
+    if let Some(level) = asked.filter(|l| !l.is_empty()) {
+        vars.entry("LARP_LOG".into()).or_insert(level);
+    }
+}
+
 pub fn play_with_steps(
     root: &Path,
     facts: Option<&str>,
@@ -1807,7 +1818,7 @@ pub fn play_with_steps(
         r,
         use_v07,
         argv,
-        vars,
+        mut vars,
         env,
         game,
         screen,
@@ -1821,6 +1832,7 @@ pub fn play_with_steps(
         #[cfg(windows)]
         _mutex,
     } = plan;
+    ask_engine_log(&mut vars, std::env::var(ENGINE_LOG).ok());
     let root = base.as_path();
     on_step(Step::Checked)?;
     let _slot = claim_cache_slot(root, slot)?;
@@ -2249,15 +2261,32 @@ mod tests {
         assert_eq!(&v07[9..], ["--card-budget", "512", "--"]);
     }
     #[test]
+    fn the_asked_log_level_yields_to_the_one_in_the_settings() {
+        let mut vars = Map::new();
+        ask_engine_log(&mut vars, None);
+        assert!(vars.is_empty());
+        ask_engine_log(&mut vars, Some("warn".into()));
+        assert_eq!(vars["LARP_LOG"], "warn");
+        vars.insert("LARP_LOG".into(), "info".into());
+        ask_engine_log(&mut vars, Some("warn".into()));
+        assert_eq!(vars["LARP_LOG"], "info");
+    }
+    #[test]
     fn parked_child() {
         if std::env::var_os("LARP_TEST_CHILD").is_some() {
             assert_eq!(std::env::var("LARP_FRAME_RATE").unwrap(), "60");
+            assert_eq!(std::env::var("LARP_LOG").unwrap(), "warn");
             println!("child log");
             std::thread::sleep(std::time::Duration::from_millis(150));
             std::process::exit(37);
         }
         let d = tempfile::tempdir().unwrap();
         let root = d.path();
+        let mut vars = Map::from([
+            ("LARP_TEST_CHILD".into(), "yes".into()),
+            ("LARP_FRAME_RATE".into(), "60".into()),
+        ]);
+        ask_engine_log(&mut vars, Some("warn".into()));
         let mut child = spawn(
             root,
             &std::env::current_exe().unwrap(),
@@ -2266,10 +2295,7 @@ mod tests {
                 "launch::tests::parked_child".into(),
                 "--nocapture".into(),
             ],
-            &Map::from([
-                ("LARP_TEST_CHILD".into(), "yes".into()),
-                ("LARP_FRAME_RATE".into(), "60".into()),
-            ]),
+            &vars,
             &Map::new(),
             logs(root).unwrap(),
         )

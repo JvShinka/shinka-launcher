@@ -1093,7 +1093,7 @@ fn privacy(app: &App, c: &mut Canvas, a: Rect) -> f32 {
     c.text("Dados de diagnóstico", a.x, y, LABEL, TEXT);
     widgets::toggle(c, a.right(), y + 11.0, on, 21, Act::Records(!on));
     y += 26.0;
-    y += c.wrap(if on { "Ligado: o uso do launcher e o desempenho das partidas ficam gravados neste PC. Nada é enviado sozinho." } else { "Desligado: o launcher não grava nada disso, e o jogo anota só erros." }, a.x, y, a.w - 90.0, BODY, SOFT) + 14.0;
+    y += c.wrap(if on { "Ligado: o uso do launcher e o desempenho das partidas ficam gravados neste PC. Nada é enviado sozinho." } else { "Desligado: o launcher não grava nada disso, e o jogo anota só avisos e erros." }, a.x, y, a.w - 90.0, BODY, SOFT) + 14.0;
     for text in [
         "O Shinka não tem conta nem anúncios e não envia estatísticas. Ele só usa a internet quando você clica em procurar atualizações, baixar um componente ou abrir uma página.",
         "Preferências, histórico de desempenho e relatórios ficam só neste PC, na pasta abaixo. Para remover o Shinka, feche-o, guarde os jogos salvos que quiser e apague a pasta dele e esta.",

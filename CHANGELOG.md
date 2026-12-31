@@ -11,7 +11,7 @@ As versões seguem o formato maior.menor.correção. O launcher, o motor e o for
 - **Recomendação para este PC**: leva em conta a memória e a geração da placa, a tela, a RAM e o processador, e explica o motivo.
 - **SVPI (Shinka Visual Performance Intelligence)**: usa a última partida para sugerir mudanças pequenas, mede antes e depois e desfaz com um clique. Vem desligado.
 - O início do jogo mostra a etapa real, com a contagem de shaders, e pode ser cancelado antes de o jogo abrir. Um clique duplo no INICIAR não abre dois jogos nem cancela o início.
-- **Você decide sobre os dados**: na primeira vez, o Shinka pergunta se pode gravar dados de diagnóstico. Com **Não**, ou sem resposta, o launcher não grava uso nem desempenho, e o jogo anota só erros. Nada é enviado sozinho em nenhum caso.
+- **Você decide sobre os dados**: na primeira vez, o Shinka pergunta se pode gravar dados de diagnóstico. Com **Não**, ou sem resposta, o launcher não grava uso nem desempenho, e o jogo anota só avisos e erros. Nada é enviado sozinho em nenhum caso.
 - **O DLSS não vem no pacote**: cada pessoa baixa no site da NVIDIA. O launcher mostra o que baixar, confere o arquivo e põe no lugar. Até lá, o jogo usa FSR.
 - Página de privacidade, mapa de rede e lista de licenças.
 
@@ -22,6 +22,7 @@ As versões seguem o formato maior.menor.correção. O launcher, o motor e o for
 - Placas com menos de 9 GB recebem a sugestão de texturas menores, sem vir marcada.
 - As opções experimentais têm nomes mais claros e avisam que só valem no motor normal.
 - O launcher vira um ícone perto do relógio só depois que o jogo abriu.
+- O motor normal abre cerca de 2 segundos mais rápido: a conferência dos arquivos preparados ficou mais curta, com o mesmo resultado.
 
 ### Corrigido
 - Iniciar o jogo não troca mais a placa que você escolheu nas configurações do Windows.
@@ -30,6 +31,7 @@ As versões seguem o formato maior.menor.correção. O launcher, o motor e o for
 - As predefinições mais leves (Series S, Desempenho e PC básico) agora valem por completo no render nativo. Antes, a Reconstrução de Raios e valores pesados de uma predefinição anterior podiam continuar ligados.
 - O render nativo pula a vinheta antes do menu quando **Vídeos de abertura** está desligado. Antes, essa escolha só valia no motor normal.
 - Bibliotecas de ZIP e de assinatura atualizadas, porque as versões antigas tinham falhas conhecidas. O Shinka não usava as partes afetadas.
+- O render nativo não tenta mais forçar o Resizable BAR no driver da NVIDIA.
 - A versão mostrada vem de um lugar só.
 - As recusas do motor na conferência dos arquivos aparecem em português.
 

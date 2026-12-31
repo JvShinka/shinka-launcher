@@ -461,7 +461,7 @@ fn message(app: &App, c: &mut Canvas, dialog: &Dialog, open: f32, live: bool) {
             "Você quer enviar dados de diagnóstico para o desenvolvedor melhorar o launcher e a otimização?".into(),
             vec![
                 ("Se sim".into(), "O Shinka grava neste PC o uso do launcher e o desempenho das partidas: FPS, memória e configuração. Nada sai sozinho: você lê o relatório e decide se envia.".into(), skin::bright()),
-                ("Se não".into(), "Toda a gravação do launcher fica desligada, e o jogo anota só erros. Tudo funciona igual, menos Desempenho e SVPI, que usam esses dados.".into(), skin::bright()),
+                ("Se não".into(), "Toda a gravação do launcher fica desligada, e o jogo anota só avisos e erros. Tudo funciona igual, menos Desempenho e SVPI, que usam esses dados.".into(), skin::bright()),
                 (String::new(), "Dá para mudar quando quiser em Jogo, Instalação, no quadro Privacidade.".into(), SOFT),
             ],
             vec![("Sim", Look::Quiet, Act::Records(true)), ("Não", Look::Quiet, Act::Records(false))],

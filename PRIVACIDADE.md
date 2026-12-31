@@ -30,6 +30,7 @@ Nas duas respostas continuam guardados neste PC, porque o launcher precisa deles
 - Preferências e relatórios que você pede e, com **Sim**, o registro de uso e o histórico de desempenho. Ficam na pasta `launcher`, dentro da pasta do Shinka. Sem o pacote completo, ficam em `%LOCALAPPDATA%\ShinkaLauncher`.
 - Cópias das configurações, antes de cada mudança, na pasta do jogo preparado.
 - No registro do Windows, ao iniciar o jogo: o pedido da placa mais forte para o executável (`HKCU\Software\Microsoft\DirectX\UserGpuPreferences`), sem trocar uma escolha que você já fez, e o cadastro do jogo no Modo de Jogo (`HKCU\System\GameConfigStore\Children\LmbLauncher-…`).
+- Nas placas NVIDIA, o render nativo cria no driver um perfil só para ele, chamado `Tequila`, e pede pelo menos 1 GB de memória para shaders, para evitar travamentos. O perfil não muda outros jogos e continua lá se você apagar o Shinka.
 
 ## Quando ele usa a internet
 

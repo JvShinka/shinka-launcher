@@ -220,6 +220,8 @@ pub fn command(root: &Path) -> Result<Command> {
         .env("LARP_FSR_PATH", bin.join("fsr"))
         .env("LARP_XESS_PATH", bin.join("xess"))
         .env("LARP_RT", "hardware")
+        // Otherwise the engine asks NVIDIA's driver to force Resizable BAR, which only an administrator may do.
+        .env("LARP_PC_REBAR_PROFILE", "0")
         .env("LARP_WEATHER_FIX", if cfg.graphics.weather_fix { "1" } else { "0" });
     Ok(cmd)
 }
@@ -341,6 +343,7 @@ mod tests {
         fs::write(game.join(GAME), b"jogo").unwrap();
         let before = (fixture::listing(&root.join("data")), fixture::listing(&game));
         let cmd = command(&root).unwrap();
+        assert!(cmd.get_envs().any(|(k, v)| k == "LARP_PC_REBAR_PROFILE" && v == Some("0".as_ref())), "the driver would be asked to force Resizable BAR");
         let var = |name: &str| cmd.get_envs().find(|(k, _)| *k == name).and_then(|(_, v)| v).map(PathBuf::from);
         let data = var("LARP_DATA_DIR").unwrap();
         assert_eq!((&data, var("LARP_GAME_DIR")), (&root.join("nativo/dados"), Some(game.clone())));
