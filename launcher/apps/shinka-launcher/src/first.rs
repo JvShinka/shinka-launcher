@@ -113,7 +113,7 @@ pub(super) enum FirstDone {
 fn read_game(dir: &Path, own: &Path) -> Result<Game, String> {
     let title = larp_launcher::native_setup::inspect_source(dir)
         .map_err(|e| games::why(&e))?;
-    Ok(Game { need: title.texture_bytes + title.texture_bytes / 10 + (3 << 30), free: own::free_space(own) })
+    Ok(Game { need: own::space_needed(own, title.texture_bytes), free: own::free_space(own) })
 }
 
 /// Reads the package and the PC. Changes nothing.

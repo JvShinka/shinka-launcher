@@ -130,7 +130,7 @@ fn game(app: &App, f: &First, c: &mut Canvas, a: Rect) {
             let short = !app.first_ready();
             let own = app.own.as_ref().map(|o| o.root.display().to_string()).unwrap_or_default();
             let end = if short { " Não cabe: libere espaço, ou mova a pasta do Shinka para outro disco e abra por lá." } else { "" };
-            c.wrap(&format!("O jogo será preparado em {own} e vai ocupar até {}.{free}{end}", gib(g.need)), a.x, y, a.w, BODY, if short { CLAY } else { SOFT });
+            c.wrap(&format!("O jogo será preparado em {own} e ainda precisa de até {} neste disco.{free}{end}", gib(g.need)), a.x, y, a.w, BODY, if short { CLAY } else { SOFT });
         }
         _ => {}
     }

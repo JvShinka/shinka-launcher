@@ -140,6 +140,13 @@ pub fn free_space(dir: &Path) -> Option<u64> {
     Some(free)
 }
 
+/// Free space the preparation still needs. Textures an earlier, interrupted one left ready are not counted again.
+pub fn space_needed(root: &Path, texture_bytes: u64) -> u64 {
+    let have: u64 = files(&root.join(PACKS_DIR)).map_or(0, |f| f.iter().map(|p| p.1).sum());
+    // Packs end up about as large as the archives they come from.
+    (texture_bytes + texture_bytes / 10).saturating_sub(have) + SPARE
+}
+
 fn stop(cancel: &AtomicBool) -> Result<()> {
     if cancel.load(Ordering::Relaxed) { Err(SetupCancelled.into()) } else { Ok(()) }
 }
@@ -296,9 +303,7 @@ pub fn prepare(own: &Path, job: &Job, runner: &dyn ToolRunner, cancel: &AtomicBo
         bail!("{} em {}. Feche antes de copiar os jogos salvos e as configurações.", block.title(), from.display());
     }
     verify_package(&root, cancel, show)?;
-    let have: u64 = files(&root.join(PACKS_DIR)).map_or(0, |f| f.iter().map(|p| p.1).sum());
-    // Packs end up about as large as the archives they come from.
-    let need = (title.texture_bytes + title.texture_bytes / 10).saturating_sub(have) + SPARE;
+    let need = space_needed(&root, title.texture_bytes);
     if let Some(free) = free_space(&root) {
         let gb = |n: u64| n.div_ceil(1 << 30);
         ensure!(free >= need, "Faltam {} GB livres neste disco. A preparação precisa de {} GB.", gb(need - free), gb(need));
@@ -429,6 +434,18 @@ mod tests {
         assert_eq!(plan.exe, root.join("ShinkaJogo.exe"));
         let gone = b.other.display().to_string().to_lowercase();
         assert!(plan.vars.iter().all(|(_, v)| !v.to_lowercase().contains(&gone)), "{:?}", plan.vars);
+    }
+
+    #[test]
+    fn textures_already_prepared_need_no_room_again() {
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(space_needed(d.path(), 1000), 1100 + SPARE);
+        let packs = d.path().join(PACKS_DIR).join("pack");
+        fs::create_dir_all(&packs).unwrap();
+        fs::write(packs.join("a.txp"), [0; 700]).unwrap();
+        assert_eq!(space_needed(d.path(), 1000), 400 + SPARE);
+        fs::write(packs.join("b.txp"), [0; 700]).unwrap();
+        assert_eq!(space_needed(d.path(), 1000), SPARE);
     }
 
     #[test]

@@ -32,6 +32,7 @@ As versões seguem o formato maior.menor.correção. O launcher, o motor e o for
 - O render nativo pula a vinheta antes do menu quando **Vídeos de abertura** está desligado. Antes, essa escolha só valia no motor normal.
 - Bibliotecas de ZIP e de assinatura atualizadas, porque as versões antigas tinham falhas conhecidas. O Shinka não usava as partes afetadas.
 - O render nativo não tenta mais forçar o Resizable BAR no driver da NVIDIA.
+- Uma preparação interrompida continua mesmo com o disco mais cheio: as texturas já prontas não entram de novo na conta do espaço.
 - A versão mostrada vem de um lugar só.
 - As recusas do motor na conferência dos arquivos aparecem em português.
 
