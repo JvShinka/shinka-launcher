@@ -1,4 +1,5 @@
-//! Downloads a maker's library when the user asks for it. Only the addresses written here are used,
+//! Downloads a maker's library when the user asks for it. NVIDIA's are not here: each person gets them
+//! from NVIDIA, with its licence in front of them. Only the addresses written here are used,
 //! always over HTTPS. A library is taken only if it is the published file, byte by byte. Microsoft's
 //! installer changes with every release, so it is run only with Microsoft's own valid signature, and
 //! Windows itself asks for permission.
@@ -25,12 +26,7 @@ pub struct Offer {
     pub installs: bool,
 }
 
-const DLSS: &str = "NVIDIA, no GitHub";
-const OFFERS: [Offer; 6] = [
-    Offer { id: "streamline", url: "https://github.com/NVIDIA-RTX/Streamline/releases/download/v2.14.16/streamline-sdk-v2.14.16.zip", bytes: 290_000_000, from: DLSS, installs: false },
-    Offer { id: "dlss-sr", url: "https://github.com/NVIDIA/DLSS/raw/v310.9.16/lib/Windows_x86_64/rel/nvngx_dlss.dll", bytes: 62_000_000, from: DLSS, installs: false },
-    Offer { id: "dlss-rr", url: "https://github.com/NVIDIA/DLSS/raw/v310.9.16/lib/Windows_x86_64/rel/nvngx_dlssd.dll", bytes: 48_400_000, from: DLSS, installs: false },
-    Offer { id: "dlss-fg", url: "https://github.com/NVIDIA/DLSS/raw/v310.9.16/lib/Windows_x86_64/rel/nvngx_dlssg.dll", bytes: 7_600_000, from: DLSS, installs: false },
+const OFFERS: [Offer; 2] = [
     Offer { id: "sdl3", url: "https://github.com/libsdl-org/SDL/releases/download/release-3.4.20/SDL3-3.4.20-win32-x64.zip", bytes: 1_300_000, from: "SDL, no GitHub", installs: false },
     Offer { id: "vcruntime", url: "https://aka.ms/vs/17/release/vc_redist.x64.exe", bytes: 26_900_000, from: "Microsoft", installs: true },
 ];
@@ -136,7 +132,7 @@ mod tests {
         let permit = guard::permit_in(&state, &root, true).unwrap();
         let signer = |_: &Path| -> Result<String> { bail!("sem assinatura") };
         let mut seen = Vec::new();
-        for (fake, id) in [(Fake(200, b"outra coisa".to_vec()), "dlss-sr"), (Fake(404, Vec::new()), "dlss-fg"), (Fake(200, b"MZ falso".to_vec()), "vcruntime")] {
+        for (fake, id) in [(Fake(200, b"outra coisa".to_vec()), "sdl3"), (Fake(404, Vec::new()), "sdl3"), (Fake(200, b"MZ falso".to_vec()), "vcruntime")] {
             let e = bring(&fake, &root, id, &state, &signer, &AtomicBool::new(false), &mut |a, b| seen.push((a, b)), &permit);
             assert!(e.is_err(), "{id}");
         }
@@ -153,6 +149,6 @@ mod tests {
             assert!(components::find(o.id).is_some(), "{}", o.id);
             assert!(o.url.starts_with("https://github.com/") || o.url.starts_with("https://aka.ms/"));
         }
-        assert!(offer("xess").is_none());
+        assert!(offer("xess").is_none() && offer(crate::core::nvidia::ID).is_none());
     }
 }

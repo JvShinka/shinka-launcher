@@ -112,7 +112,7 @@ fn first_shots(app: &mut App, save: &dyn Fn(&mut App, &str) -> Result<()>) -> Re
     app.act(Act::First(FirstAct::To(Stage::Graphics)));
     save(app, "06-gráficos")?;
     let trouble = |name: &str, id: Option<&str>, needed| Trouble { name: name.into(), detail: "Está faltando.".into(), id: id.map(Into::into), page: Some("https://github.com/".into()), needed };
-    set(app, &|f| (f.stage, f.troubles) = (Stage::Making, vec![trouble("NVIDIA DLSS Super Resolution 310.9.16", Some("dlss-sr"), true), trouble("Microsoft Visual C++ Runtime 14.50", Some("vcruntime"), true), trouble("Intel XeSS 2.0.2", Some("xess"), true)]));
+    set(app, &|f| (f.stage, f.troubles) = (Stage::Making, vec![trouble("SDL 3.4.20", Some("sdl3"), true), trouble("Microsoft Visual C++ Runtime 14.50", Some("vcruntime"), true), trouble("Intel XeSS 2.0.2", Some("xess"), true)]));
     save(app, "07-faltando")?;
     set(app, &|f| f.troubles = vec![trouble("Driver de vídeo", None, false)]);
     save(app, "08-aviso")?;
@@ -178,6 +178,9 @@ fn shots(out: &Path, (w, h): (u32, u32), dpi: f32) -> Result<()> {
     save(&mut app, "34-dica do DLSS 5")?;
     app.act(Act::Close);
     save(&mut app, "35-predefinição escolhida")?;
+    app.act(Act::Dlss);
+    save(&mut app, "36b-como baixar o DLSS")?;
+    app.act(Act::Close);
     app.act(Act::Discard);
     app.go(Page::Home);
     app.act(Act::Menu(row));

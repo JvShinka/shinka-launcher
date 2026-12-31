@@ -1896,7 +1896,7 @@ fn build_with_redactor(
         let mut b = vec![];
         let mut entry = archive.by_index(i)?;
         entry.read_to_end(&mut b)?;
-        check(entry.name(), &b)?
+        check(&entry.name()?, &b)?
     }
     let dir = root.join("reports");
     clean(&dir)?;
@@ -2233,7 +2233,7 @@ mod tests {
                 assert!(
                     !content.contains(forbidden),
                     "entry {} leaked {}",
-                    entry.name(),
+                    entry.name()?,
                     forbidden
                 );
             }
@@ -2352,7 +2352,7 @@ fn native_installs_report_setup_state_without_personal_paths() -> Result<()> {
                 let mut bytes = Vec::new();
                 entry.read_to_end(&mut bytes)?;
                 entries.insert(
-                    entry.name().to_owned(),
+                    entry.name()?.into_owned(),
                     String::from_utf8_lossy(&bytes).into_owned(),
                 );
             }
@@ -2651,7 +2651,7 @@ fn glued_username_and_host_are_redacted_while_false_positives_pass() -> Result<(
     let mut archive = zip::ZipArchive::new(fs::File::open(&zip_path)?)?;
     for i in 0..archive.len() {
         let mut file = archive.by_index(i)?;
-        let name = file.name().to_owned();
+        let name = file.name()?.into_owned();
         let mut contents = String::new();
         file.read_to_string(&mut contents)?;
         let lower = contents.to_ascii_lowercase();

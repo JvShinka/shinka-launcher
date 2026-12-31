@@ -4327,7 +4327,7 @@ fn run_native_setup_page(hosted: bool) -> Result<()> {
         vendor: Some(0x1002),
         ..Default::default()
     };
-    assert!(launch::preflight(root, &hardware).is_err());
+    assert!(check_launch(root, &hardware).is_err());
     let pack_directory = root.join(setup::PACKS_DIR);
     app.activate_native_setup(NATIVE_SETUP_BAKE)?;
     if !hosted {
@@ -4387,7 +4387,7 @@ fn run_native_setup_page(hosted: bool) -> Result<()> {
         "55 / 55 texture packs ready"
     );
     assert_eq!(
-        launch::preflight(root, &hardware)?.runtime_variables()["LARP_TTPF_PACKS"],
+        check_launch(root, &hardware)?.runtime_variables()["LARP_TTPF_PACKS"],
         pack_directory.to_string_lossy()
     );
     assert_eq!(
@@ -4418,7 +4418,7 @@ fn run_native_setup_page(hosted: bool) -> Result<()> {
     assert_eq!(app.native_setup().error_message(), None);
     assert_eq!(app.native_setup().shader_mode, ShaderSetupMode::LocalBaker);
     assert_eq!(*fixture.runner.shader_profiles.lock().unwrap(), ["auto"]);
-    let plan = launch::preflight(root, &hardware)?;
+    let plan = check_launch(root, &hardware)?;
     assert_eq!(
         Path::new(&plan.runtime_variables()["LARP_CACHE_DIR"]),
         root.join("cache/baked")
@@ -4436,7 +4436,7 @@ fn run_native_setup_page(hosted: bool) -> Result<()> {
     );
     assert_eq!(app.activate_native_setup(NATIVE_SETUP_PLAY)?, Action::Play);
     app.preflight()?;
-    let plan = launch::preflight(
+    let plan = check_launch(
         root,
         &discover::Hardware {
             vendor: Some(0x1002),

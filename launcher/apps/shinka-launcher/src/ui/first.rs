@@ -223,7 +223,7 @@ fn saves(app: &App, f: &First, c: &mut Canvas, a: Rect) {
 fn graphics(app: &App, f: &First, c: &mut Canvas, a: Rect) {
     let start = app.machine.as_ref().map(suits);
     let text = match &start {
-        Some(s) => format!("{} Dá para mudar tudo depois.", s.why),
+        Some(s) => format!("{} Dá para mudar tudo depois.{}", s.why, if app.machine.as_ref().is_some_and(crate::core::machine::Machine::rtx) { " O DLSS é baixado à parte, no site da NVIDIA: o Shinka mostra como." } else { "" }),
         None => "Lendo a sua placa de vídeo… Dá para mudar tudo depois.".into(),
     };
     let y = ask(c, a, "Aplicar a configuração recomendada para este PC?", &text);

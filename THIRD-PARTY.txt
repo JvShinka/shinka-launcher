@@ -25,14 +25,6 @@ msvcp140.dll, vcruntime140.dll, vcruntime140_1.dll
     Microsoft Visual C++ Redistributable 14.50. Microsoft Software License Terms for Visual Studio
     (distributable code): https://visualstudio.microsoft.com/license-terms/
 
-bin\streamline\nvngx_dlss.dll, nvngx_dlssd.dll, nvngx_dlssg.dll
-    NVIDIA DLSS 310.9.16 (Super Resolution, Ray Reconstruction, Frame Generation). NVIDIA licence:
-    bin\streamline\nvngx_dlss.license.txt, https://github.com/NVIDIA/DLSS
-
-bin\streamline\sl.*.dll
-    NVIDIA Streamline SDK 2.14.16 and Reflex. NVIDIA licences: bin\streamline\license.txt,
-    reflex.license.txt and nis.license.txt, https://github.com/NVIDIA-RTX/Streamline
-
 bin\fsr\amd_fidelityfx_*_dx12.dll
     AMD FidelityFX SDK (loader 2.3, upscaler 4.1.2, frame generation 4.0.2, build 4555). AMD's licence for
     redistribution in binary form: licencas\AMD-FIDELITYFX.txt,
@@ -43,6 +35,10 @@ bin\xess\libxess.dll, libxess_fg.dll, libxell.dll
 
 SDL3.dll
     SDL 3.4.20. zlib licence: licencas\SDL.txt, https://github.com/libsdl-org/SDL
+
+Not included: NVIDIA DLSS 310.9.16, Streamline 2.14.16 and Reflex. Shinka can use them on an NVIDIA RTX card, but
+each person downloads them from NVIDIA and accepts NVIDIA's licence there:
+https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16
 
 
 2. Open-source code inside Shinka's programs

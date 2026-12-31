@@ -14,6 +14,7 @@ use crate::{
         guard::Block,
         health::{self, Level},
         install::Ready,
+        nvidia,
     },
 };
 use larp_ui::{primitives::Rect, theme::Rgba};
@@ -426,6 +427,19 @@ fn message(app: &App, c: &mut Canvas, dialog: &Dialog, open: f32, live: bool) {
             title.clone(),
             vec![(String::new(), body.clone(), SOFT)],
             vec![(yes, Look::Primary, act.clone()), ("Cancelar", Look::Quiet, Act::Close)],
+        ),
+        Dialog::Dlss => (
+            "O DLSS é baixado no site da NVIDIA".into(),
+            vec![
+                ("1. Baixe o pacote oficial".into(), format!("Na página da NVIDIA, leia a licença dela e baixe {} (263 MB).", nvidia::PACKAGE), skin::bright()),
+                ("2. Traga para o Shinka".into(), "Clique em Já baixei e escolha a pasta onde o arquivo ficou. Não precisa extrair. O Shinka confere cada arquivo e põe no lugar certo, bin\\streamline.".into(), skin::bright()),
+                (String::new(), if app.nvidia.dlss { "Os arquivos já estão nesta pasta do Shinka.".into() } else { "Ele não vem no Shinka. Sem ele o jogo abre do mesmo jeito, com FSR.".into() }, SOFT),
+            ],
+            vec![
+                ("Abrir a página", Look::Primary, Act::Web(nvidia::page().into())),
+                ("Já baixei", Look::Quiet, Act::Lab(crate::app::lab::LabAct::PickPackage(nvidia::ID.into()))),
+                ("Fechar", Look::Quiet, Act::Close),
+            ],
         ),
         Dialog::Neural { ready } => (
             "Dica: ative o DLSS 5 Neural Rendering".into(),

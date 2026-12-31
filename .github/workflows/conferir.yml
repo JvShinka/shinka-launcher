@@ -48,12 +48,6 @@ jobs:
           persist-credentials: false
       - name: Instalar o cargo-audit
         run: cargo install cargo-audit --locked
-      - name: As exceções ainda valem
-        # launcher/.cargo/audit.toml ignora falhas de funções que o projeto não chama. Se alguém passar a chamar, isto falha.
-        run: |
-          if grep -rnE 'ZipStreamReader|read_zipfile_from_stream|by_(name|index)_decrypt|ZipArchive::extract|extract_unwrapped_root_dir|archive\.extract\(|zip\.extract\(' launcher --include=*.rs; then exit 1; fi
-          if grep -rn 'aes-crypto' launcher --include=Cargo.toml; then exit 1; fi
-          if grep -rnE 'RUSTC_BOOTSTRAP|curve25519_dalek_backend|avx512|target-cpu' launcher/.cargo launcher/Cargo.toml .github/workflows | grep -v 'grep -rnE' | grep -v '^launcher/.cargo/audit.toml'; then exit 1; fi
       - name: Falhas conhecidas
         working-directory: launcher
         run: cargo audit

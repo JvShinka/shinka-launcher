@@ -311,7 +311,7 @@ fn check_entries(archive: &mut zip::ZipArchive<impl Read + Seek>) -> Result<u64>
         ensure!(
             !entry.is_symlink(),
             "ZIP entry {:?} is a symbolic link",
-            entry.name()
+            entry.name()?
         );
         total = total.saturating_add(entry.size());
         ensure!(

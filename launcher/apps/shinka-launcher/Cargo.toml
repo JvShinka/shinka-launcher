@@ -20,7 +20,7 @@ serde_json.workspace=true
 anyhow.workspace=true
 sha2.workspace=true
 sysinfo={version="0.37",default-features=false,features=["system"]}
-zip={version="4",default-features=false,features=["deflate-flate2-zlib-rs"]}
+zip={version="9",default-features=false,features=["deflate-flate2-zlib-rs"]}
 
 [dev-dependencies]
 tempfile="3"

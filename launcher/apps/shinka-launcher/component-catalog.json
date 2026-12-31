@@ -2,16 +2,16 @@
   "schema": 1,
   "components": [
     {
-      "id": "streamline",
-      "name": "Streamline",
+      "id": "nvidia",
+      "name": "NVIDIA DLSS",
       "vendor": "NVIDIA",
-      "version": "2.14.16",
+      "version": "310.9.16",
       "arch": "x64",
       "optional": true,
-      "needs": "Placa NVIDIA RTX",
+      "needs": "Placa NVIDIA RTX. Os quadros criados pedem RTX 40 ou 50",
       "licence": "NVIDIA RTX SDKs License",
-      "redistribution": "Permitida dentro de um aplicativo, conforme a licença da NVIDIA que acompanha os arquivos",
-      "source": "https://github.com/NVIDIA-RTX/Streamline/releases",
+      "redistribution": "Não vem no Shinka: cada pessoa baixa da NVIDIA, no arquivo streamline-sdk-v2.14.16.zip",
+      "source": "https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16",
       "files": [
         {
           "path": "bin/streamline/sl.interposer.dll",
@@ -61,63 +61,21 @@
           "version": "2.14.16.0",
           "sha256": "3ed9538df724993bea8a050195a6a78b9c8c8a566d5b05ade477aab3c390e90f",
           "signer": "NVIDIA Corporation"
-        }
-      ]
-    },
-    {
-      "id": "dlss-sr",
-      "name": "DLSS Super Resolution",
-      "vendor": "NVIDIA",
-      "version": "310.9.16",
-      "arch": "x64",
-      "optional": true,
-      "needs": "Placa NVIDIA RTX",
-      "licence": "NVIDIA RTX SDKs License",
-      "redistribution": "Permitida dentro de um aplicativo, conforme a licença da NVIDIA que acompanha os arquivos",
-      "source": "https://github.com/NVIDIA/DLSS/releases",
-      "files": [
+        },
         {
           "path": "bin/streamline/nvngx_dlss.dll",
           "bytes": 58956912,
           "version": "310.9.16.0",
           "sha256": "d00b5b0ab29c3ca101b70c3a5ecb3a01b7ef33766a3383a28a18623083e6123e",
           "signer": "NVIDIA Corporation"
-        }
-      ]
-    },
-    {
-      "id": "dlss-rr",
-      "name": "DLSS Ray Reconstruction",
-      "vendor": "NVIDIA",
-      "version": "310.9.16",
-      "arch": "x64",
-      "optional": true,
-      "needs": "Placa NVIDIA RTX",
-      "licence": "NVIDIA RTX SDKs License",
-      "redistribution": "Permitida dentro de um aplicativo, conforme a licença da NVIDIA que acompanha os arquivos",
-      "source": "https://github.com/NVIDIA/DLSS/releases",
-      "files": [
+        },
         {
           "path": "bin/streamline/nvngx_dlssd.dll",
           "bytes": 48343664,
           "version": "310.9.16.0",
           "sha256": "b49435ae346f227feafe7bbe937d88277ea0ee7323975ec06488f377fdb46cee",
           "signer": "NVIDIA Corporation"
-        }
-      ]
-    },
-    {
-      "id": "dlss-fg",
-      "name": "DLSS Frame Generation",
-      "vendor": "NVIDIA",
-      "version": "310.9.16",
-      "arch": "x64",
-      "optional": true,
-      "needs": "Placa NVIDIA RTX 40 ou 50",
-      "licence": "NVIDIA RTX SDKs License",
-      "redistribution": "Permitida dentro de um aplicativo, conforme a licença da NVIDIA que acompanha os arquivos",
-      "source": "https://github.com/NVIDIA/DLSS/releases",
-      "files": [
+        },
         {
           "path": "bin/streamline/nvngx_dlssg.dll",
           "bytes": 7506544,

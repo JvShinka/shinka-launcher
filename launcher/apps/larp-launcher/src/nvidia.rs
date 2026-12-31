@@ -150,14 +150,23 @@ fn check_v07_with(
         verify_with(&dlssg, true, &check_signer).context("invalid nvngx_dlssg.dll")?;
     }
     if active.upscaler.effective == "dlss" {
-        let dlss =
-            find_in_dirs(root, &dirs, "nvngx_dlss.dll")?.context("Missing nvngx_dlss.dll")?;
-        verify_with(&dlss, true, &check_signer).context("invalid nvngx_dlss.dll")?;
+        match find_in_dirs(root, &dirs, "nvngx_dlss.dll")? {
+            Some(dlss) => verify_with(&dlss, true, &check_signer).context("invalid nvngx_dlss.dll")?,
+            // Each person downloads it from NVIDIA. Until then the engine upscales with FSR.
+            None => outcome
+                .warnings
+                .push("nvngx_dlss.dll is not installed; the game uses FSR for this run".into()),
+        }
     }
     if active.ray_reconstruction.effective == "on" {
-        let dlssd =
-            find_in_dirs(root, &dirs, "nvngx_dlssd.dll")?.context("Missing nvngx_dlssd.dll")?;
-        verify_with(&dlssd, true, &check_signer).context("invalid nvngx_dlssd.dll")?;
+        match find_in_dirs(root, &dirs, "nvngx_dlssd.dll")? {
+            Some(dlssd) => {
+                verify_with(&dlssd, true, &check_signer).context("invalid nvngx_dlssd.dll")?
+            }
+            None => outcome.warnings.push(
+                "nvngx_dlssd.dll is not installed; Ray Reconstruction stays off for this run".into(),
+            ),
+        }
     }
     if matches!(active.dlss5_nr.effective.as_str(), "fp8" | "fp16") {
         let nr = match dlss_nr_override(root, cfg) {
@@ -411,6 +420,25 @@ mod tests {
                 .status,
             larp_settings_core::pipeline::FeatureStatus::Blocked { .. }
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn a_missing_dlss_is_a_warning_and_a_damaged_one_still_stops_the_game() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        let nv = discover::Hardware {
+            vendor: Some(0x10de),
+            gpu: Some("NVIDIA GeForce RTX 4090".into()),
+            ..Default::default()
+        };
+        let mut cfg = LmbConfig::default();
+        cfg.graphics.upscaler = "dlss".into();
+        cfg.graphics.frame_generation = "off".into();
+        let outcome = check_v07_with(d.path(), &cfg, &nv, false, |_| Ok(()))?;
+        assert!(outcome.warnings.iter().any(|w| w.contains("nvngx_dlss.dll") && w.contains("FSR")));
+        fs::create_dir_all(d.path().join("bin/streamline"))?;
+        fs::write(d.path().join("bin/streamline/nvngx_dlss.dll"), b"MZ")?;
+        assert!(check_v07_with(d.path(), &cfg, &nv, false, |_| Ok(())).is_err());
         Ok(())
     }
 

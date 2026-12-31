@@ -11,7 +11,7 @@ use crate::{
         launch::{self, Launch},
         launching::{self, Phase},
         machine::{self, Machine},
-        memory,
+        memory, nvidia,
         own::{self, Bring, Job, Own, Step},
         optimizer::{self, Plan, Profile},
         play,
@@ -270,6 +270,8 @@ pub enum Act {
     Update,
     /// A page of Shinka's repository, in the browser.
     Web(String),
+    /// Explains how to download DLSS from NVIDIA.
+    Dlss,
     /// Turns on DLSS 5 from the tip of the top preset.
     Neural,
     Quit,
@@ -349,6 +351,8 @@ pub enum Dialog {
     Confirm { title: String, body: String, yes: &'static str, act: Act },
     /// What the checks found. The text is read from the app, so a new check shows at once.
     Health,
+    /// How to download DLSS from NVIDIA. It does not come with Shinka.
+    Dlss,
     /// The tip about DLSS 5. `ready` tells whether its file is there.
     Neural { ready: bool },
     /// Whether Shinka may record its use and the matches. Asked once, and changed on the Instalação page.
@@ -453,6 +457,8 @@ pub struct App {
     pub prefs: Prefs,
     pub page: Page,
     pub root: Option<PathBuf>,
+    /// Which of NVIDIA's files are in that folder.
+    pub nvidia: nvidia::Files,
     pub install: Option<Install>,
     /// The last folder that could not be used, shown until another one is.
     pub refused: Option<Refusal>,
@@ -576,6 +582,7 @@ impl App {
         Self {
             page,
             root: None,
+            nvidia: nvidia::Files::default(),
             install: None,
             refused: None,
             tools: prefs.tools.as_deref().and_then(tools::examine),
@@ -808,8 +815,28 @@ impl App {
     pub fn check_activity(&mut self) {
         #[cfg(not(test))]
         self.developer_mode_is(larp_launcher::discover::developer_mode());
+        self.look_nvidia();
         let Some(root) = self.root.clone() else { return };
         self.spawn("activity", move || Done::Activity(guard::activity(&root)));
+    }
+
+    /// The person may put the files in the folder by hand, so they are looked for again with every return.
+    fn look_nvidia(&mut self) {
+        let now = self.root.as_deref().map(nvidia::look).unwrap_or_default();
+        if now != self.nvidia {
+            self.nvidia = now;
+            self.replan();
+        }
+    }
+
+    /// A card that runs DLSS, in a Shinka without NVIDIA's files. The game then uses FSR.
+    pub fn lacks_dlss(&self) -> bool {
+        self.root.is_some() && !self.nvidia.dlss && self.machine.as_ref().is_some_and(Machine::rtx)
+    }
+
+    /// A choice this card could run, if NVIDIA's files were here.
+    fn waits_for_nvidia(&self, row: usize, value: &str) -> bool {
+        self.root.is_some() && self.nvidia.lack(ROWS[row].key(), value) && self.machine.as_ref().is_some_and(Machine::rtx)
     }
 
     /// Developer Mode can change while the window is open: the checks made with the old answer are made again.
@@ -1052,7 +1079,8 @@ impl App {
             self.plan = None;
             return;
         };
-        let mut plan = optimizer::plan(self.profile, settings.doc(), pc);
+        let pc = Machine { lacks_dlss: self.lacks_dlss(), ..pc.clone() };
+        let mut plan = optimizer::plan(self.profile, settings.doc(), &pc);
         if self.profile == Profile::Recommended {
             // Dismissed suggestions stay on the page, unmarked, and are not announced.
             for p in &mut plan.proposals {
@@ -1256,11 +1284,17 @@ impl App {
             Act::Inspect(row) => self.inspected = Some(row),
             Act::Toggle(row) if !locked => {
                 let next = if self.value(row) == "on" { "off" } else { "on" };
-                self.set(row, next);
+                if self.waits_for_nvidia(row, next) {
+                    self.dialog = Some(Dialog::Dlss);
+                } else {
+                    self.set(row, next);
+                }
             }
             Act::Pick(row, value) if !locked => {
                 self.menu = None;
-                if ROWS[row].control == Control::Preset && self.at_home() {
+                if value != self.value(row) && self.waits_for_nvidia(row, &value) {
+                    self.dialog = Some(Dialog::Dlss);
+                } else if ROWS[row].control == Control::Preset && self.at_home() {
                     self.quick(row, &value);
                 } else {
                     self.set(row, &value);
@@ -1562,6 +1596,7 @@ impl App {
                 }
             }
             Act::Web(url) => return Some(Effect::Web(url)),
+            Act::Dlss => self.dialog = Some(Dialog::Dlss),
             Act::Lab(act) => return self.lab_act(act),
             Act::Neural if !locked => {
                 self.dialog = None;
@@ -2120,7 +2155,12 @@ impl App {
         }
         let own = r.control == Control::Preset && (self.value(row) == presets::CUSTOM || self.personal().is_some());
         let own = own.then(|| presets::CUSTOM.to_owned());
-        own.into_iter().chain(r.choices()).map(|v| (v.clone(), r.show(&v))).collect()
+        let named = |v: String| {
+            let wait = if self.waits_for_nvidia(row, &v) { " (falta baixar)" } else { "" };
+            let name = r.show(&v) + wait;
+            (v, name)
+        };
+        own.into_iter().chain(r.choices()).map(named).collect()
     }
 
     fn key(&mut self, key: Key) -> Option<Effect> {

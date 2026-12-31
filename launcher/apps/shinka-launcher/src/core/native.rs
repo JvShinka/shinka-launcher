@@ -1,7 +1,7 @@
 //! The second engine: the game as a Windows program made on this computer from the user's own copy
 //! (Tequila, after Hustler and Darner, all GPL-3.0-or-later). It lives in `nativo` inside Shinka's
 //! folder with its own cache and its own copy of the saves, so the classic engine never notices it.
-use super::own;
+use super::{nvidia, own};
 use anyhow::{Context, Result, ensure};
 use larp_launcher::{launch::Step, native_setup, store};
 use larp_settings::lmb_config::LmbConfig;
@@ -76,6 +76,8 @@ pub fn translate(cfg: &LmbConfig, doc: &LmbDoc) -> Lines {
     set("vignette", switch(g.vignette));
     set("heat_haze", switch(g.heatwave));
     set("rain_fix", switch(g.rain_fix));
+    // Only "all" plays the opening film, as in the classic engine. The films inside the game always play.
+    set("skip_intro", switch(g.movies != "all"));
     if let Some(n) = doc.get("graphics", "sharpening").and_then(LmbValue::scalar_text).and_then(|t| t.parse::<f64>().ok()) {
         set("upscaler_sharpening", if n < 0.05 { "off".into() } else { format!("{n:.1}") });
     }
@@ -86,6 +88,27 @@ pub fn translate(cfg: &LmbConfig, doc: &LmbDoc) -> Lines {
     // Said outright, so a lower cap of the game's own never holds the frames back.
     set("frame_rate", if matches!(cfg.display.frame_rate, 80 | 100 | 120 | 144) { cfg.display.frame_rate.to_string() } else { "60".into() });
     out
+}
+
+/// Without NVIDIA's files the native engine would fall to its own plain upscaler, so FSR is asked for
+/// instead. The choice in `lmb.toml` stays, and DLSS comes back at the first start with the files in place.
+fn possible(mut lines: Lines, files: nvidia::Files) -> Lines {
+    let mut swap = |key: &str, from: &str, to: &str| {
+        if let Some(v) = lines.get_mut(key).filter(|v| *v == from) {
+            to.clone_into(v);
+        }
+    };
+    if !files.dlss {
+        swap("upscaler", "dlss", "fsr");
+    }
+    if !files.reconstruction {
+        swap("ray_reconstruction", "on", "off");
+        swap("beer_rr", "on", "off");
+    }
+    if !files.generation {
+        swap("frame_generator", "dlss", "fsr");
+    }
+    lines
 }
 
 fn parse(text: &str) -> Lines {
@@ -138,7 +161,7 @@ fn data(root: &Path, cfg: &LmbConfig, doc: &LmbDoc) -> Result<PathBuf> {
         println!("Jogos salvos copiados para o render nativo. Os originais não mudaram.");
     }
     let (ini, last) = (title.join("settings.ini"), title.join("shinka-ultimo.txt"));
-    let now = translate(cfg, doc);
+    let now = possible(translate(cfg, doc), nvidia::look(root));
     let before = parse(&read(&last)?);
     if before != now {
         put(&ini, &merged(&read(&ini)?, &before, &now))?;
@@ -235,6 +258,31 @@ mod tests {
             assert_eq!(got.get(key).map(String::as_str), Some(value), "{key}: {got:#?}");
         }
         assert!(got.values().all(|v| v != "true" && v != "false" && v != "default"), "{got:#?}");
+    }
+
+    #[test]
+    fn the_opening_film_is_left_out_as_in_the_classic_engine() {
+        for (movies, skipped) in [("", "on"), ("movies = \"off\"\n", "on"), ("movies = \"intro\"\n", "on"), ("movies = \"all\"\n", "off")] {
+            assert_eq!(said(&format!("[graphics]\n{movies}"))["skip_intro"], skipped, "{movies}");
+        }
+    }
+
+    #[test]
+    fn without_the_files_of_nvidia_the_native_engine_is_asked_for_fsr() {
+        let wanted = said("[graphics]\nupscaler = \"dlss\"\nrr_mode = \"quality\"\nray_reconstruction = true\nrt_ultra = \"rr\"\nfg_backend = \"dlss_streamline\"\nfg_multiplier = \"2x\"\n");
+        let got = possible(wanted.clone(), nvidia::Files::default());
+        for (key, value) in [("upscaler", "fsr"), ("ray_reconstruction", "off"), ("beer_rr", "off")] {
+            assert_eq!(got[key], value, "{key}");
+        }
+        assert!(got.values().all(|v| v != "dlss"), "{got:#?}");
+        assert_eq!(got["upscaler_mode"], wanted["upscaler_mode"]);
+        // With them, nothing is touched, and the change reaches the game's own file by itself.
+        let all = nvidia::Files { dlss: true, reconstruction: true, generation: true };
+        assert_eq!(possible(wanted.clone(), all), wanted);
+        assert_eq!(parse(&merged(&merged("", &Lines::new(), &got), &got, &wanted))["upscaler"], "dlss");
+        // Another upscaler does not depend on them.
+        let fsr = said("[graphics]\nupscaler = \"xess\"\n");
+        assert_eq!(possible(fsr, nvidia::Files::default())["upscaler"], "xess");
     }
 
     /// Only reads. Skipped on computers without the installation.

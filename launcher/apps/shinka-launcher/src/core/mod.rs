@@ -21,6 +21,7 @@ pub mod launching;
 pub mod machine;
 pub mod memory;
 pub mod native;
+pub mod nvidia;
 pub mod optimizer;
 pub mod own;
 pub mod pe;

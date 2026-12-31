@@ -32,8 +32,19 @@ Não apague nem mude de lugar a pasta original: o jogo continua usando os arquiv
 
 - **Jogos salvos**: a página **Jogo > Salvos** importa de outras instalações. O arquivo de origem nunca é alterado, e o destino ganha uma cópia de segurança antes.
 - **Dois motores**: o pacote traz o motor normal e o render nativo. As opções experimentais só valem no motor normal. Não há medição que prove que um seja sempre mais rápido.
+- **DLSS (placas NVIDIA RTX)**: não vem no pacote. Veja [como baixar](#dlss).
 - **Atualizar**: feche o launcher e extraia o ZIP novo por cima da pasta antiga. Configurações e jogos salvos continuam.
 - **Remover**: os passos estão em [PRIVACIDADE.md](PRIVACIDADE.md).
+
+## DLSS
+
+O DLSS é da NVIDIA e cada pessoa baixa no site dela. Sem ele o jogo abre do mesmo jeito, com FSR.
+
+1. Abra a [página da NVIDIA](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16), leia a licença dela e baixe `streamline-sdk-v2.14.16.zip` (263 MB).
+2. No Shinka, abra **Diagnóstico > Componentes**, escolha **NVIDIA DLSS** e clique em **Trazer arquivos** e em **Já baixei**. Escolha a pasta onde o ZIP ficou. Não precisa extrair.
+3. Em **Gráficos**, escolha **DLSS** no upscaling.
+
+O Shinka confere cada arquivo pelo SHA-256 e pela assinatura da NVIDIA. Para fazer à mão, copie os arquivos `sl.*.dll` e `nvngx_dlss*.dll` da pasta `bin\x64` do ZIP para `bin\streamline`, dentro da pasta do Shinka.
 
 ## Problemas comuns
 
@@ -41,6 +52,7 @@ Não apague nem mude de lugar a pasta original: o jogo continua usando os arquiv
 |---|---|
 | O Windows diz que não conhece o autor | O programa ainda não tem assinatura. Confira o SHA-256 antes de abrir |
 | "Não encontrei o jogo" | Ligue o disco onde ele está e clique em **Procurar**, ou escolha a pasta que tem o `game_scarlett_master.exe` |
+| "Falta baixar o DLSS" | O jogo funciona com FSR. Para usar o DLSS, siga [estes passos](#dlss) |
 | "Faltam arquivos do Shinka" | Extraia o ZIP inteiro, e não só o `ShinkaLauncher.exe` |
 | "Um arquivo do motor foi trocado depois da preparação" | Prepare o jogo de novo ou volte à versão anterior |
 | O jogo não abriu | Abra **Diagnóstico**. **Criar relatório de erros** salva um arquivo neste PC, sem o seu nome nem as suas pastas. Leia antes de enviar a alguém |

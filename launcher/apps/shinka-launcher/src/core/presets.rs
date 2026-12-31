@@ -168,10 +168,10 @@ impl Preset {
     pub fn about(self) -> &'static str {
         match self {
             Self::HighEnd => "Tudo no ultra, em resolução nativa. O mais bonito e o mais pesado.",
-            Self::Ps5Pro => "Qualidade alta em tudo, com reflexos limpos. DLSS em Ultra qualidade.",
-            Self::SeriesX => "Meio-termo entre imagem e quadros. DLSS em Qualidade.",
-            Self::SeriesS => "Mais leve, sem Ray Reconstruction. DLSS em Equilibrado.",
-            Self::Performance => "Para placas de 8 GB ou para ganhar quadros. DLSS em Desempenho.",
+            Self::Ps5Pro => "Qualidade alta em tudo, com reflexos limpos. Upscaling em Ultra qualidade.",
+            Self::SeriesX => "Meio-termo entre imagem e quadros. Upscaling em Qualidade.",
+            Self::SeriesS => "Mais leve, sem Ray Reconstruction. Upscaling em Equilibrado.",
+            Self::Performance => "Para placas de 8 GB ou para ganhar quadros. Upscaling em Desempenho.",
             Self::Basic => "Tudo no mínimo, para ter bastante FPS.",
         }
     }

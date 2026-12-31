@@ -11,6 +11,8 @@ use sysinfo::{CpuRefreshKind, MemoryRefreshKind, RefreshKind, System};
 #[derive(Clone, Debug, Default)]
 pub struct Machine {
     pub hw: Hardware,
+    /// Whether DLSS still waits for NVIDIA's files. Told by the app, which knows the folder.
+    pub lacks_dlss: bool,
     pub cpu: Option<String>,
     pub cores: Option<usize>,
     pub threads: usize,
@@ -47,6 +49,7 @@ pub fn detect(root: Option<&Path>) -> Machine {
     let (vram_budget_mib, vram_shared_mib) = super::preflight::game_memory();
     Machine {
         hw: discover::hardware(),
+        lacks_dlss: false,
         cpu,
         cores: System::physical_core_count(),
         threads: std::thread::available_parallelism().map_or(0, usize::from),
@@ -121,6 +124,10 @@ pub fn gib(mib: u64) -> String {
 }
 
 impl Machine {
+    /// A card that runs DLSS.
+    pub fn rtx(&self) -> bool {
+        self.hw.vendor_name() == "nvidia" && matches!(self.hw.arch_name(), "turing" | "ampere" | "ada" | "blackwell")
+    }
     pub fn cpu_name(&self) -> String {
         self.cpu
             .as_deref()

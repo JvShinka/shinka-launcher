@@ -2088,7 +2088,7 @@ where
     let mut all_have_top = !archive.is_empty();
     for i in 0..archive.len() {
         let entry = archive.by_index(i)?;
-        validate_raw_zip_entry_name(entry.name())?;
+        validate_raw_zip_entry_name(&entry.name()?)?;
         ensure!(
             !entry.is_symlink(),
             "Symlinks are not permitted in update archives"
@@ -2143,7 +2143,7 @@ where
 
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i)?;
-        validate_raw_zip_entry_name(entry.name())?;
+        validate_raw_zip_entry_name(&entry.name()?)?;
         ensure!(
             !entry.is_symlink(),
             "Symlinks are not permitted in update archives"

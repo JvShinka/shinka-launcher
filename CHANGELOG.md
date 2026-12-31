@@ -12,6 +12,7 @@ As versões seguem o formato maior.menor.correção. O launcher, o motor e o for
 - **SVPI (Shinka Visual Performance Intelligence)**: usa a última partida para sugerir mudanças pequenas, mede antes e depois e desfaz com um clique. Vem desligado.
 - O início do jogo mostra a etapa real, com a contagem de shaders, e pode ser cancelado antes de o jogo abrir. Um clique duplo no INICIAR não abre dois jogos nem cancela o início.
 - **Você decide sobre os dados**: na primeira vez, o Shinka pergunta se pode gravar dados de diagnóstico. Com **Não**, ou sem resposta, o launcher não grava uso nem desempenho, e o jogo anota só erros. Nada é enviado sozinho em nenhum caso.
+- **O DLSS não vem no pacote**: cada pessoa baixa no site da NVIDIA. O launcher mostra o que baixar, confere o arquivo e põe no lugar. Até lá, o jogo usa FSR.
 - Página de privacidade, mapa de rede e lista de licenças.
 
 ### Melhorou
@@ -27,11 +28,13 @@ As versões seguem o formato maior.menor.correção. O launcher, o motor e o for
 - A janela preta não aparece mais ao abrir o render nativo.
 - O render nativo respeita a qualidade Ultra junto com a Reconstrução de Raios.
 - As predefinições mais leves (Series S, Desempenho e PC básico) agora valem por completo no render nativo. Antes, a Reconstrução de Raios e valores pesados de uma predefinição anterior podiam continuar ligados.
+- O render nativo pula a vinheta antes do menu quando **Vídeos de abertura** está desligado. Antes, essa escolha só valia no motor normal.
+- Bibliotecas de ZIP e de assinatura atualizadas, porque as versões antigas tinham falhas conhecidas. O Shinka não usava as partes afetadas.
 - A versão mostrada vem de um lugar só.
 - As recusas do motor na conferência dos arquivos aparecem em português.
 
 ### Limitações conhecidas
-- O executável não tem assinatura digital.
+- O executável não tem assinatura digital, e o Windows pode avisar que não conhece o autor. Confira o SHA-256 publicado com a versão.
 - Leitores de tela ainda não leem a janela. O teclado funciona em todas as páginas.
 - Testado em um PC, com placa NVIDIA. Nenhum ganho de FPS foi comprovado.
 

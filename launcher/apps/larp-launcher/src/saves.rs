@@ -584,7 +584,7 @@ fn plan_zip(archive: &mut zip::ZipArchive<fs::File>, title_id: &str) -> Result<V
     let mut total = 0u64;
     for index in 0..archive.len() {
         let entry = archive.by_index_raw(index)?;
-        let rel = zip_entry_path(entry.name())?;
+        let rel = zip_entry_path(&entry.name()?)?;
         ensure!(
             !entry.is_symlink(),
             "{} in this .zip is a link. Remove it from the .zip and import again",

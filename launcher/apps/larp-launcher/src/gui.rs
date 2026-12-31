@@ -617,6 +617,15 @@ fn unix_now() -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
+fn check_launch(root: &Path, hw: &discover::Hardware) -> Result<launch::LaunchPlan> {
+    // The tests of this program prepare games side by side in one process, so there they take turns.
+    #[cfg(test)]
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    #[cfg(test)]
+    let _turn = TURN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    launch::preflight(root, hw)
+}
+
 impl AppState {
     pub fn refresh_developer_mode(&mut self) {
         self.developer_mode = developer_mode();
@@ -4363,7 +4372,7 @@ impl AppState {
                 self.show_native_setup(false)?;
             }
             result?;
-        } else if let Err(e) = launch::preflight(&self.root, &self.hw) {
+        } else if let Err(e) = check_launch(&self.root, &self.hw) {
             self.show_page_to_fix(&e);
             return Err(e);
         }

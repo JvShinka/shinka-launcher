@@ -4,7 +4,7 @@ use super::*;
 use crate::core::{
     components::{self, Seen},
     dossier::{self, Dossier},
-    fetch,
+    fetch, nvidia,
     perf::{self, Finding, Match, Sampler, Summary},
     preflight::{self, Report, Verdict},
     presets::Preset,
@@ -409,11 +409,13 @@ impl App {
                 }
             }
             LabDone::Repaired(Ok(n)) => {
+                self.look_nvidia();
                 self.say(Tone::Good, if n == 0 { "Os arquivos já eram os originais.".into() } else { format!("{} e conferidos.", plural(n, "arquivo trazido", "arquivos trazidos")) });
                 self.check_pc(true);
             }
             LabDone::Repaired(Err(e)) => self.fail("O componente não mudou", &e),
             LabDone::Undone(Ok(n)) => {
+                self.look_nvidia();
                 self.say(Tone::Good, format!("{} de volta.", plural(n, "arquivo anterior", "arquivos anteriores")));
                 self.check_pc(true);
             }
@@ -443,6 +445,10 @@ impl App {
                 let blocks = self.blocks();
                 if !blocks.is_empty() {
                     self.dialog = Some(Dialog::Blocked(blocks));
+                    return None;
+                }
+                if id == nvidia::ID {
+                    self.dialog = Some(Dialog::Dlss);
                     return None;
                 }
                 let size = c.files.iter().map(|f| f.bytes).sum::<u64>() as f32 / 1_048_576.0;

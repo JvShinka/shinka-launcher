@@ -120,7 +120,7 @@ pub(crate) fn check_zip_entry_count(
 }
 
 pub(crate) fn check_zip_entry_path<R: Read>(entry: &zip::read::ZipFile<'_, R>) -> Result<()> {
-    let name = entry.name();
+    let name = entry.name()?;
     ensure!(
         entry.enclosed_name().is_some()
             && !name.starts_with(['/', '\\'])
@@ -136,7 +136,7 @@ fn zip_dll(reader: impl Read + Seek) -> Result<(usize, Vec<u8>)> {
     let mut candidates = [Vec::new(), Vec::new()];
     for i in 0..archive.len() {
         let entry = archive.by_index_raw(i)?;
-        let name = entry.name();
+        let name = entry.name()?;
         let leaf = name.rsplit(['/', '\\']).next().unwrap_or_default();
         check_zip_entry_path(&entry)?;
         ensure!(

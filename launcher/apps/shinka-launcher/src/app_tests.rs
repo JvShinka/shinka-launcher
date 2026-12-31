@@ -913,6 +913,9 @@ fn every_look_draws_every_page_within_limits() {
 #[test]
 fn a_dismissed_suggestion_is_not_announced_again_until_asked() {
     let mut b = bench(true).limited();
+    crate::core::nvidia::tests::place(&b.root);
+    b.app.check_activity();
+    b.app.settle();
     b.app.go(Page::Home);
     assert!(b.app.suggested() > 0);
     b.click(Act::Ignore);
@@ -1042,6 +1045,45 @@ fn the_diagnosis_draws_every_tab_in_every_size() {
             }
         }
     }
+}
+
+#[test]
+fn without_the_files_of_nvidia_dlss_is_explained_and_never_shown_as_ready() {
+    let mut b = bench(true).limited();
+    fs::write(b.root.join("lmb.toml"), "[graphics]\nupscaler = \"dlss\"\n").unwrap();
+    b.app.act(Act::Refresh);
+    b.app.settle();
+    b.app.machine = Some(Machine::sample());
+    let (upscaler, rr) = (index("upscaler").unwrap(), index("ray_reconstruction").unwrap());
+    let label = |app: &App| app.options(upscaler).into_iter().find(|(v, _)| v == "dlss").unwrap().1;
+    assert!(b.app.lacks_dlss() && label(&b.app).contains("falta baixar"));
+    // The home page says it, with the way out.
+    b.app.go(Page::Home);
+    b.click(Act::Dlss);
+    assert_eq!(b.app.dialog, Some(Dialog::Dlss));
+    let page = crate::core::nvidia::page().to_owned();
+    assert_eq!(b.click(Act::Web(page.clone())), Some(Effect::Web(page)));
+    b.click(Act::Lab(LabAct::PickPackage("nvidia".into())));
+    // What was saved stays, and choosing it again explains instead of pretending.
+    assert_eq!(b.app.value(upscaler), "dlss");
+    b.app.act(Act::Pick(upscaler, "fsr".into()));
+    b.app.act(Act::Pick(upscaler, "dlss".into()));
+    assert_eq!((b.app.value(upscaler).as_str(), &b.app.dialog), ("fsr", &Some(Dialog::Dlss)));
+    b.app.act(Act::Close);
+    // On another card the choice is what it always was.
+    let mut amd = Machine::sample();
+    (amd.hw.vendor, amd.hw.gpu, amd.hw.gpu_arch) = (Some(0x1002), Some("AMD Radeon RX 7800 XT".into()), Some("rdna3".into()));
+    b.app.machine = Some(amd);
+    assert!(!b.app.lacks_dlss() && !label(&b.app).contains("falta baixar"));
+    b.app.machine = Some(Machine::sample());
+    // Placed by hand, they are found when the window is used again.
+    crate::core::nvidia::tests::place(&b.root);
+    b.app.check_activity();
+    b.app.settle();
+    assert!(!b.app.lacks_dlss() && !label(&b.app).contains("falta baixar"));
+    b.app.act(Act::Pick(upscaler, "dlss".into()));
+    b.app.act(Act::Pick(rr, "on".into()));
+    assert_eq!((b.app.value(upscaler).as_str(), &b.app.dialog), ("dlss", &None));
 }
 
 #[test]

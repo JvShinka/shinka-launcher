@@ -170,13 +170,13 @@ const fn rule(name: &'static str, vendor: &'static str, only: &'static str, comp
 }
 
 const RULES: [Rule; 16] = [
-    rule("DLSS Super Resolution", "NVIDIA", "nvidia", "dlss-sr", "DLSS Super Resolution"),
-    rule("DLAA", "NVIDIA", "nvidia", "dlss-sr", "DLSS Super Resolution"),
-    rule("DLSS Ray Reconstruction", "NVIDIA", "nvidia", "dlss-rr", "DLSS Ray Reconstruction"),
-    rule("DLSS Frame Generation", "NVIDIA", "nvidia", "dlss-fg", "DLSS Frame Generation"),
-    rule("DLSS Multi Frame Generation", "NVIDIA", "nvidia", "dlss-fg", "DLSS Frame Generation"),
-    rule("Reflex", "NVIDIA", "nvidia", "streamline", "Reflex"),
-    rule("Streamline", "NVIDIA", "nvidia", "streamline", ""),
+    rule("DLSS Super Resolution", "NVIDIA", "nvidia", "nvidia", "DLSS Super Resolution"),
+    rule("DLAA", "NVIDIA", "nvidia", "nvidia", "DLSS Super Resolution"),
+    rule("DLSS Ray Reconstruction", "NVIDIA", "nvidia", "nvidia", "DLSS Ray Reconstruction"),
+    rule("DLSS Frame Generation", "NVIDIA", "nvidia", "nvidia", "DLSS Frame Generation"),
+    rule("DLSS Multi Frame Generation", "NVIDIA", "nvidia", "nvidia", "DLSS Frame Generation"),
+    rule("Reflex", "NVIDIA", "nvidia", "nvidia", "Reflex"),
+    rule("Streamline", "NVIDIA", "nvidia", "nvidia", ""),
     rule("FSR", "AMD", "", "fsr", ""),
     rule("FSR Frame Generation", "AMD", "", "fsr", ""),
     Rule { integrated: false, ..rule("FSR Redstone: regeneração de raios e cache de radiância", "AMD", "amd", "", "") },
@@ -219,7 +219,7 @@ fn judge(r: &Rule, card: Option<&Card>, files: &[Seen], asked: &Asked, seen: &Se
         return out(NotApplicable, format!("Só funciona em placas {}. A sua é {}.", r.vendor, c.name));
     }
     match &file {
-        Some(FileState::Absent) => return out(FileMissing, "Veja a aba Componentes para trazer os arquivos oficiais.".into()),
+        Some(FileState::Absent) => return out(FileMissing, if r.component == super::nvidia::ID { "Não vem no Shinka: baixe da NVIDIA pela aba Componentes." } else { "Veja a aba Componentes para trazer os arquivos oficiais." }.into()),
         Some(FileState::Altered(why)) => return out(Failed, format!("O arquivo não é o do fabricante: {why}.")),
         _ => {}
     }

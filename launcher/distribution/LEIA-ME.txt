@@ -14,6 +14,14 @@ Como usar
 A pasta original do jogo só é lida: nada nela é mudado. Deixe-a onde está, porque o jogo continua usando os
 arquivos dela. Se você mudar essa pasta de lugar, o Shinka avisa e procura de novo.
 
+DLSS, para placas NVIDIA RTX
+O DLSS não vem neste pacote: cada pessoa baixa no site da NVIDIA. Sem ele o jogo abre do mesmo jeito, com FSR.
+1. Abra https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16, leia a licença da NVIDIA e baixe
+   streamline-sdk-v2.14.16.zip (263 MB).
+2. No Shinka, abra Diagnóstico, Componentes, NVIDIA DLSS e clique em Trazer arquivos e em Já baixei. Escolha a
+   pasta onde o ZIP ficou. Não precisa extrair. O Shinka confere cada arquivo e põe em bin\streamline.
+3. Em Gráficos, escolha DLSS no upscaling.
+
 Para atualizar
 Feche o Shinka e extraia o ZIP novo por cima da pasta antiga. As suas configurações e jogos salvos continuam.
 

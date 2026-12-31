@@ -398,6 +398,14 @@ fn settings(app: &App, c: &mut Canvas, a: Rect, popup: &mut Popup) -> f32 {
         y += c.wrap(about, a.x, y, a.w, BODY, SOFT) + 10.0;
     }
 
+    if app.lacks_dlss() && rows.iter().any(|&i| ROWS[i].key() == "upscaler" || (ROWS[i].section, ROWS[i].topic) == (Section::Graphics, Topic::Nvidia)) {
+        y += section(c, a, y, Tint::Advice, |c, a| {
+            c.text("Falta baixar o DLSS", a.x, a.y, LABEL, GOLD_HI);
+            let h = 26.0 + c.wrap("Ele não vem no Shinka: cada pessoa baixa no site da NVIDIA. Até lá o jogo usa FSR, e o Ray Reconstruction e os quadros criados pelo DLSS ficam parados.", a.x, a.y + 26.0, a.w, BODY, SOFT) + 10.0;
+            link(c, "Como baixar", a.x, a.y + h, Act::Dlss);
+            h + 26.0
+        });
+    }
     y += boosts(app, c, a, y);
     // Each group is a card of its own.
     let w = a.w - ROW_PAD * 2.0;

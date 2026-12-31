@@ -398,9 +398,9 @@ mod tests {
             let mut entry = zip.by_index(i)?;
             let mut bytes = vec![];
             entry.read_to_end(&mut bytes)?;
-            if entry.name().starts_with("save/") {
-                assert!(files.insert(entry.name().to_owned(), bytes).is_none());
-            } else if matches!(entry.name(), "logs/play.log" | "logs/system.log") {
+            if entry.name()?.starts_with("save/") {
+                assert!(files.insert(entry.name()?.into_owned(), bytes).is_none());
+            } else if matches!(&*entry.name()?, "logs/play.log" | "logs/system.log") {
                 let text = std::str::from_utf8(&bytes)?;
                 assert!(text.contains("fg_boot base=60"), "{text}");
                 assert!(

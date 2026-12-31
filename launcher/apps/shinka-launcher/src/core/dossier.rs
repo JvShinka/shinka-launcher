@@ -98,7 +98,7 @@ mod tests {
         let m = Summary { fps: 33.0, began: "ontem".into(), ..Default::default() };
         let path = write(d.path(), &root, None, &Dossier { report: Some(&report), techs: &[], files: &files, findings: &[], matches: &[m] }).unwrap();
         let text = fs::read_to_string(path).unwrap();
-        for part in ["Verificação do PC", "Componentes", "Partidas guardadas", "DLSS Super Resolution", "33.0"] {
+        for part in ["Verificação do PC", "Componentes", "Partidas guardadas", "NVIDIA DLSS", "33.0"] {
             assert!(text.contains(part), "{part}");
         }
         assert!(!text.contains("nunca escrita") && !text.contains(&*d.path().to_string_lossy()), "{text}");

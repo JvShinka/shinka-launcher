@@ -281,6 +281,12 @@ fn shown(app: &App, key: &str) -> String {
     index(key).map_or(String::new(), |i| ROWS[i].show(&app.value(i)))
 }
 
+/// The upscaler the game will really use.
+fn upscaler(app: &App) -> String {
+    let waits = app.lacks_dlss() && index("upscaler").is_some_and(|i| app.value(i) == "dlss");
+    if waits { "FSR".into() } else { shown(app, "upscaler") }
+}
+
 fn upscaling(app: &App) -> bool {
     index("upscaler").is_some_and(|i| app.value(i) != "off")
 }
@@ -299,7 +305,7 @@ fn native_on(app: &App) -> bool {
 fn summary(app: &App) -> String {
     let mut out = String::new();
     if app.settings.is_some() {
-        out = if upscaling(app) { format!("{} em {}", shown(app, "upscaler"), shown(app, mode_in_use(app))) } else { "Sem upscaling".into() };
+        out = if upscaling(app) { format!("{} em {}", upscaler(app), shown(app, mode_in_use(app))) } else { "Sem upscaling".into() };
     }
     if let Some(m) = &app.machine
         && let Some(size) = &m.hw.resolution
@@ -315,7 +321,7 @@ fn summary(app: &App) -> String {
 fn tags(app: &App) -> Vec<String> {
     let mut out = Vec::new();
     if app.settings.is_some() && upscaling(app) {
-        out.push(shown(app, "upscaler"));
+        out.push(upscaler(app));
     }
     if let Some((_, h)) = app.machine.as_ref().and_then(|m| m.hw.resolution.as_deref()).and_then(|r| r.split_once('x')) {
         out.push(format!("{h}p"));
@@ -454,6 +460,8 @@ fn solution(app: &App, id: &str) -> (&'static str, Act) {
     }
 }
 
+const NO_DLSS: &str = "Falta baixar o DLSS";
+
 /// Everything known to need attention, most serious first. Nothing here is guessed.
 fn notices(app: &App) -> Vec<Notice> {
     let mut out = Vec::new();
@@ -462,6 +470,7 @@ fn notices(app: &App) -> Vec<Notice> {
         let from_check = titles.iter().any(|t| t == title);
         out.push(Notice { tint, title: title.into(), detail: detail.into(), skip: match &act {
             Some((_, Act::Go(Page::Optimize))) => Some(Act::Ignore),
+            Some((_, Act::Dlss)) => Some(Act::IgnoreCheck(title.into())),
             Some((_, Act::Health | Act::Fix(_) | Act::Go(Page::Install) | Act::Web(_) | Act::Open(_))) if tint == Tint::Advice && from_check => Some(Act::IgnoreCheck(title.into())),
             _ => None,
         }, act });
@@ -498,6 +507,9 @@ fn notices(app: &App) -> Vec<Notice> {
                 add(tint, &line.title, &line.detail, Some(solution(app, &line.id)));
             }
         }
+    }
+    if app.lacks_dlss() && !app.prefs.ignored.contains(&check_id(NO_DLSS)) && index("upscaler").is_some_and(|i| app.value(i) == "dlss") {
+        add(Tint::Advice, NO_DLSS, "Ele é baixado no site da NVIDIA. Até lá, o jogo usa FSR.", Some(("Como baixar", Act::Dlss)));
     }
     if app.root.is_none() && app.own.is_some() {
         add(Tint::Advice, "Jogo ainda não preparado", "O Shinka procura a pasta do jogo e prepara tudo uma vez.", Some(("Preparar o jogo", Act::Begin)));

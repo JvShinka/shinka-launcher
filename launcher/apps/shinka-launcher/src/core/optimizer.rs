@@ -196,8 +196,7 @@ impl Builder<'_> {
 fn recommended(doc: &LmbDoc, pc: &Machine) -> Plan {
     use Certainty::*;
     let vram = pc.hw.dedicated_mib.unwrap_or(0) as u64;
-    let (vendor, arch) = (pc.hw.vendor_name(), pc.hw.arch_name());
-    let rtx = vendor == "nvidia" && matches!(arch, "turing" | "ampere" | "ada" | "blackwell");
+    let (vendor, rtx) = (pc.hw.vendor_name(), pc.rtx());
     let mut b = Builder { doc, out: Vec::new() };
     let mut notes = Vec::new();
 
@@ -214,9 +213,9 @@ fn recommended(doc: &LmbDoc, pc: &Machine) -> Plan {
     if let Some(wanted) = wanted
         && (upscaler == "off" || (upscaler == "dlss" && !rtx))
     {
-        b.push("upscaler", wanted, format!("É o upscaling próprio para {}.", pc.gpu_name()), "Mais quadros com pouca perda de nitidez", Documented, true);
+        b.push("upscaler", wanted, format!("É o upscaling próprio para {}.{}", pc.gpu_name(), if rtx && pc.lacks_dlss { " Falta baixar os arquivos da NVIDIA: até lá, o jogo usa FSR." } else { "" }), "Mais quadros com pouca perda de nitidez", Documented, true);
     } else if upscaler == "dlss" && rtx {
-        notes.push("DLSS mantido: é o upscaling próprio para placas RTX.".into());
+        notes.push(if pc.lacks_dlss { "DLSS mantido, mas faltam os arquivos da NVIDIA: até você baixar, o jogo usa FSR." } else { "DLSS mantido: é o upscaling próprio para placas RTX." }.into());
     }
 
     let mode = b.now("upscaler_mode");
