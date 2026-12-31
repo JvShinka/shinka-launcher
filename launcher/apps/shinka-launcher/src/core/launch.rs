@@ -36,7 +36,7 @@ pub fn resolve(root: &Path, hw: &Hardware) -> Result<Launch> {
     let root = &larp_launcher::resolved_root(root)?;
     ensure!(
         discover::launch_target(root) == LaunchTarget::NativeDirect,
-        "Esta instalação usa o formato antigo, com o motor na pasta bin. Os detalhes só aparecem para instalações nativas."
+        "Esta instalação usa o formato antigo do motor. Os detalhes só aparecem para o formato atual."
     );
     let release = discover::verify_with_options(root, false).context("Os arquivos do jogo não passaram na conferência")?;
     let ready = native_setup::recorded_state(root).context("A preparação não está completa")?;
@@ -45,9 +45,9 @@ pub fn resolve(root: &Path, hw: &Hardware) -> Result<Launch> {
 
     let mut notes = Vec::new();
     let mut cfg = if root.join("lmb.toml").is_file() {
-        store::load_lmb(root).context("O lmb.toml não pôde ser lido")?
+        store::load_lmb(root).context("O arquivo de configurações (lmb.toml) não pôde ser lido")?
     } else {
-        notes.push("Ainda não há lmb.toml. Ele será criado com os padrões ao iniciar.".into());
+        notes.push("Ainda não há arquivo de configurações. Ele será criado com os valores padrão ao iniciar.".into());
         LmbConfig::default()
     };
     let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);

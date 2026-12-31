@@ -30,7 +30,7 @@ const FR: &str = "Ritmo de quadros";
 const HD: &str = "HDR";
 const KB: &str = "Teclado, mouse e câmera";
 const DS: &str = "DualSense";
-const HU: &str = "HUD de desempenho";
+const HU: &str = "Painel de desempenho";
 const ME: &str = "Menus e avisos";
 const NR: &str = "DLSS 5, em teste";
 const EX: &str = "Efeitos em teste";
@@ -93,7 +93,7 @@ pub static ENTRIES: &[Entry] = &[
     e("hdr_auto", "Detectar HDR", "Liga o HDR quando a tela e o Windows estão com HDR ativo.", HD),
     e("hdr_tonemap", "Mapeamento de tons", "Curva usada para adaptar o brilho da cena à tela HDR.", HD),
     e("hdr_peak_nits", "Pico de brilho", "Brilho máximo da tela, em nits. 0 usa o valor informado pelo monitor.", HD),
-    e("hdr_paper_white", "Branco de referência", "Brilho da interface e do HUD em HDR, em nits.", HD),
+    e("hdr_paper_white", "Branco de referência", "Brilho da interface e do painel em HDR, em nits.", HD),
     e("hdr_brightness", "Brilho do HDR", "Multiplica o brilho da imagem em HDR.", HD),
     e("kbm_enabled", "Teclado e mouse", "Permite jogar com teclado e mouse.", KB),
     e("keyboard_driving", "Direção pelo teclado", "W e S controlam acelerador e freio em carros, barcos e motos.", KB),
@@ -113,11 +113,11 @@ pub static ENTRIES: &[Entry] = &[
     e("ds_police_radio", "Rádio da polícia no controle", "Toca o rádio da polícia pelo alto-falante do controle.", DS),
     e("ds_lightbar", "Barra de luz", "Permite que o jogo controle a luz do DualSense.", DS),
     e("ds_touchpad_map", "Mapa no touchpad", "Abre o mapa pelo touchpad do DualSense.", DS),
-    e("perf_overlay", "HUD de desempenho", "Mostra FPS e detalhes durante o jogo.", HU),
+    e("perf_overlay", "Painel de desempenho", "Mostra FPS e detalhes durante o jogo.", HU),
     e("perf_overlay_style", "Estilo do monitor de FPS", "Aparência do monitor de FPS.", HU),
-    e("panel_corner", "Posição do HUD", "Canto da tela onde o HUD aparece.", HU),
-    e("hud_specs", "Hardware no HUD", "Mostra as peças do PC no HUD.", HU),
-    e("overlay_style", "Estilo do menu F10", "Clássico traz de volta o menu F10 antigo, com todos os parâmetros. Moderno é o menu da versão 0.8.", ME),
+    e("panel_corner", "Posição do painel", "Canto da tela onde o painel de desempenho aparece.", HU),
+    e("hud_specs", "Peças do PC no painel", "Mostra o processador e a placa de vídeo no painel de desempenho.", HU),
+    e("overlay_style", "Estilo do menu F10", "Clássico traz de volta o menu F10 antigo, com todos os parâmetros. Moderno é o menu novo.", ME),
     e("shader_toast", "Aviso de shaders", "Mostra um aviso enquanto o jogo prepara shaders.", ME),
     e("reduce_motion", "Reduzir animações", "Diminui as animações dos menus dentro do jogo.", ME),
     e("boot_hint", "Dica ao iniciar", "Mostra o atalho do menu quando o jogo abre.", ME),
@@ -129,11 +129,11 @@ pub static ENTRIES: &[Entry] = &[
     e("dlss_nr_tone", "Força nas cores", "Quanto ele mexe no tom e na luz.", NR),
     e("dlss_nr_skin", "Força na pele", "Quanto ele mexe na pele dos personagens.", NR),
     e("dlss_nr_build", "Formato da IA", "Automático escolhe o formato certo para a placa. Não precisa mexer.", NR),
-    e("rt_gi_ultra", "Iluminação global ultra", "Luz indireta com ray tracing em qualidade maior, visível em sombras e interiores. Usa mais tempo da placa e mais memória de vídeo.", EX),
-    e("path_tracing", "Path tracing", "Iluminação experimental. Lite traça a luz indireta; Completo soma mais rebotes e sombras do sol. Exige Ray Reconstruction e reinício.", EX),
+    e("rt_gi_ultra", "Luz indireta ultra", "Sombras e interiores mais realistas. Pesa mais na placa e na memória de vídeo.", EX),
+    e("path_tracing", "Path tracing", "Toda a luz calculada por raios. Lite faz a luz indireta; Completo soma mais rebotes e sombras do sol. Precisa de Ray Reconstruction.", EX),
     e("frame_warp_with_fg", "Frame Warp com quadros criados", "Deixa usar o Frame Warp, uma opção do Reflex acima, junto com a geração de quadros. Em teste.", LA),
     e("mfg_unlocker", "Liberar 3× ou mais na RTX 40", "Só muda algo em placas RTX 40. As RTX 50 já têm isso de fábrica.", FG),
-    e("first_person_fov", "Campo de visão em primeira pessoa", "Ângulo de visão em primeira pessoa, em graus. Padrão usa o do jogo.", EX),
+    e("first_person_fov", "Visão em primeira pessoa", "Quanto se enxerga para os lados, em graus. Padrão usa o do jogo.", EX),
     e("weather_fix", "Correção do clima", "Correção do projeto para os efeitos de clima.", FX),
     e("rain_fix", "Correção da chuva", "Correção do projeto para a chuva.", FX),
     e("water_disturber_order", "Ordem da perturbação da água", "Corrige a espuma e as ondas que piscam em piscinas e fontes.", FX),
@@ -144,12 +144,12 @@ pub static ENTRIES: &[Entry] = &[
     e("prewarm_tier", "Preparação de shaders", "Prepara shaders antes do jogo para reduzir engasgos. Inteligente prioriza os mais usados.", SH),
     e("compile_speed", "Núcleos para compilar", "Máximo usa todos os núcleos. Automático deixa o motor escolher.", SH),
     e("vram_limit", "Limite de memória de vídeo", "Limita o jogo a uma parte da memória da placa. Desligado usa o orçamento do Windows.", SH),
-    e("shader_replace", "Substituição de shaders", "Usa os shaders de bin/shader-replace quando existirem.", SH),
-    e("ui_half", "Resolução do HUD e dos menus", "Padrão segue o console escolhido; Desligado força a interface em resolução cheia.", SH),
+    e("shader_replace", "Substituição de shaders", "Usa os shaders substitutos da instalação, quando existirem.", SH),
+    e("ui_half", "Resolução da interface do jogo", "Padrão segue o console escolhido; Desligado força a interface em resolução cheia.", SH),
     e("sm86_fg", "Usar o SM86", "Programa feito por terceiros que cria quadros no lugar do DLSS. Só funciona se você instalar o arquivo dele.", SM),
     e("sm86_fg_engine", "Método do SM86", "XeSS vai de 2× a 4×. DLSS vai de 2× a 6×.", SM),
     e("sm86_fg_hud", "Painel de teste do SM86", "Mostra números de atraso e ritmo do SM86 dentro do jogo.", SM),
-    e("check_on_startup", "Procurar atualizações ao abrir", "Vale para o launcher original. O Shinka só procura quando você pede.", UD),
+    e("check_on_startup", "Procurar atualizações ao abrir", "Só vale para o launcher original. O Shinka procura apenas quando você pede.", UD),
     e("channel", "Canal de atualização", "Estável recebe só versões finais; Experimental recebe prévias.", UD),
 ];
 

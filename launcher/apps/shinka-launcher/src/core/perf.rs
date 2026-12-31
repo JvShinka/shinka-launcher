@@ -238,6 +238,8 @@ pub struct Summary {
     pub low: f32,
     pub high: f32,
     pub p95: f32,
+    /// 0 in matches kept before this was read.
+    pub p99: f32,
     pub longest: f32,
     /// Frames shown for each one rendered. 1 without frame generation.
     pub shown: f32,
@@ -275,6 +277,21 @@ pub fn summary(m: &Match, setup: &str) -> Summary {
         b.ms_sum += r.ms;
     }
     out.p95 = average(m.free().map(|r| r.p95)).unwrap_or_default();
+    out.p99 = average(m.free().map(|r| r.p99)).unwrap_or_default();
+    out
+}
+
+/// Several matches of the same settings as one, so chance weighs less.
+pub fn pooled(all: &[Summary]) -> Summary {
+    let mut out = Summary::default();
+    for s in all {
+        out.free += s.free;
+        for (band, b) in &s.bands {
+            let sum = out.bands.entry(*band).or_default();
+            sum.readings += b.readings;
+            sum.ms_sum += b.ms_sum;
+        }
+    }
     out
 }
 
@@ -362,8 +379,22 @@ impl Sure {
     }
 }
 
+/// What a finding points to. `Waiting` is time lost between processor and card, with neither at its top.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Limit {
+    Gpu,
+    Cpu,
+    Waiting,
+    Vram,
+    Ram,
+    Streaming,
+    Shaders,
+    Unknown,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Finding {
+    pub limit: Option<Limit>,
     pub title: String,
     pub evidence: String,
     pub sure: Sure,
@@ -387,11 +418,37 @@ fn together(pairs: &[(f32, f32)]) -> f32 {
     if xx * yy > 0.0 { xy / (xx * yy).sqrt() } else { 0.0 }
 }
 
+const GPU_LIMIT: &str = "A placa de vídeo é o limite";
+const CPU_LIMIT: &str = "O processador é o limite";
+const CPU_HINT: &str = "Indício de limite no processador";
+const WAITING: &str = "Nenhum dos dois está no máximo";
+const NO_LIMIT: &str = "Limite não identificado só pelo registro";
+const VRAM_FULL: &str = "A memória de vídeo chegou ao limite";
+const VRAM_TIGHT: &str = "A memória de vídeo ficou apertada";
+const RAM_TIGHT: &str = "A memória RAM ficou apertada";
+const LATE: &str = "Texturas não chegaram a tempo";
+const MAKING: &str = "Shaders sendo preparados durante o jogo";
+const WAITED: &str = "O jogo esperou por shaders";
+
+fn limit(title: &str) -> Option<Limit> {
+    Some(match title {
+        GPU_LIMIT => Limit::Gpu,
+        CPU_LIMIT | CPU_HINT => Limit::Cpu,
+        WAITING => Limit::Waiting,
+        NO_LIMIT => Limit::Unknown,
+        VRAM_FULL | VRAM_TIGHT => Limit::Vram,
+        RAM_TIGHT => Limit::Ram,
+        LATE => Limit::Streaming,
+        MAKING | WAITED => Limit::Shaders,
+        _ => return None,
+    })
+}
+
 /// What held the match back, each with its evidence. Never a guess without numbers.
 pub fn diagnose(m: &Match) -> Vec<Finding> {
     let free: Vec<&Reading> = m.free().collect();
     let mut out = Vec::new();
-    let mut put = |title: &str, evidence: String, sure, trouble| out.push(Finding { title: title.into(), evidence, sure, trouble });
+    let mut put = |title: &str, evidence: String, sure, trouble| out.push(Finding { limit: limit(title), title: title.into(), evidence, sure, trouble });
     if free.len() < 6 {
         put("Partida curta demais para um diagnóstico", format!("Só {} leituras de jogo livre. Jogue ao menos um minuto andando pela cidade.", free.len()), Sure::High, false);
         return out;
@@ -405,20 +462,27 @@ pub fn diagnose(m: &Match) -> Vec<Finding> {
         let (gpu, core, cpu) = (mean(|s| s.gpu), mean(|s| s.core), mean(|s| s.cpu));
         let numbers = format!("Em {} segundos medidos: placa em {}%, núcleo mais ocupado em {}%, processador inteiro em {}%.", city.len(), pt(gpu, 0), pt(core, 0), pt(cpu, 0));
         if gpu >= 93.0 {
-            put("A placa de vídeo é o limite", numbers, Sure::High, true);
+            put(GPU_LIMIT, numbers, Sure::High, true);
         } else if core >= 85.0 || cpu >= 85.0 {
-            put("O processador é o limite", numbers, Sure::High, true);
+            put(CPU_LIMIT, numbers, Sure::High, true);
         } else {
-            put("Nenhum dos dois está no máximo", format!("{numbers} O tempo se perde em esperas entre um e outro, ou no disco."), Sure::Medium, true);
+            put(WAITING, format!("{numbers} O tempo se perde em esperas entre um e outro, ou no disco."), Sure::Medium, true);
         }
     } else {
         let pairs: Vec<(f32, f32)> = free.iter().map(|r| (r.draws as f32, r.ms)).collect();
         let r = together(&pairs);
         let numbers = format!("Em {span}, o tempo de cada quadro acompanha a quantidade de objetos na tela com força {} de 1.", pt(r.max(0.0), 2));
         if r >= 0.6 && free.len() >= 12 {
-            put("Indício de limite no processador", format!("{numbers} Objetos custam mais ao processador. Ligue a medição detalhada para confirmar."), Sure::Medium, true);
+            put(CPU_HINT, format!("{numbers} Objetos custam mais ao processador. Ligue a medição detalhada para confirmar."), Sure::Medium, true);
         } else {
-            put("Limite não identificado só pelo registro", format!("{numbers} Isso não basta para apontar processador ou placa. Ligue a medição detalhada."), Sure::Low, false);
+            put(NO_LIMIT, format!("{numbers} Isso não basta para apontar processador ou placa. Ligue a medição detalhada."), Sure::Low, false);
+        }
+    }
+
+    if city.len() >= 20 {
+        let least = city.iter().map(|s| s.ram_free_mib).fold(f32::MAX, f32::min);
+        if least < 1_500.0 {
+            put(RAM_TIGHT, format!("Só {} MB livres no pior momento. O Windows passa a usar o disco no lugar dela.", pt(least, 0)), Sure::High, true);
         }
     }
 
@@ -426,9 +490,9 @@ pub fn diagnose(m: &Match) -> Vec<Finding> {
         let share = m.vram_peak as f32 / m.vram_budget as f32 * 100.0;
         let numbers = format!("Pico de {} MB, com {} MB liberados pelo Windows ({}%). {} texturas foram retiradas.", m.vram_peak, m.vram_budget, pt(share, 0), m.evicted);
         if share >= 97.0 {
-            put("A memória de vídeo chegou ao limite", numbers, Sure::High, true);
+            put(VRAM_FULL, numbers, Sure::High, true);
         } else if share >= 90.0 || m.evicted > 200 {
-            put("A memória de vídeo ficou apertada", numbers, Sure::Medium, true);
+            put(VRAM_TIGHT, numbers, Sure::Medium, true);
         } else {
             put("A memória de vídeo sobrou", numbers, Sure::High, false);
         }
@@ -437,14 +501,14 @@ pub fn diagnose(m: &Match) -> Vec<Finding> {
         }
     }
     if m.lacking > 0 {
-        put("Texturas não chegaram a tempo", format!("{} pedidos sem textura pronta na partida.", m.lacking), Sure::High, true);
+        put(LATE, format!("{} pedidos sem textura pronta na partida.", m.lacking), Sure::High, true);
     }
     let making: Vec<&&Reading> = free.iter().filter(|r| r.making > 0 || r.dropped > 0).collect();
     if !making.is_empty() {
-        put("Shaders sendo preparados durante o jogo", format!("Em {} de {} leituras. Diminui nas próximas partidas, porque ficam guardados.", making.len(), free.len()), Sure::High, making.len() * 4 > free.len());
+        put(MAKING, format!("Em {} de {} leituras. Diminui nas próximas partidas, porque ficam guardados.", making.len(), free.len()), Sure::High, making.len() * 4 > free.len());
     }
     if m.pipeline_wait_ms > 1_000.0 {
-        put("O jogo esperou por shaders", format!("{} segundos no total da partida, contando o carregamento.", pt(m.pipeline_wait_ms / 1_000.0, 1)), Sure::Medium, true);
+        put(WAITED, format!("{} segundos no total da partida, contando o carregamento.", pt(m.pipeline_wait_ms / 1_000.0, 1)), Sure::Medium, true);
     }
     let stops: Vec<&&Reading> = free.iter().filter(|r| r.longest >= 100.0).collect();
     if let Some(worst) = stops.iter().max_by(|a, b| a.longest.total_cmp(&b.longest)) {

@@ -24,7 +24,7 @@ impl Block {
             Self::Protected => "Instalação protegida",
             Self::Original(_) => "Launcher original aberto",
             Self::Game(_) => "Jogo em execução",
-            Self::Setup(_) => "Native Setup em andamento",
+            Self::Setup(_) => "Preparação do jogo em andamento",
             Self::OtherShinka => "Outra operação do Shinka",
         }
     }

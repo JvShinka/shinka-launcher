@@ -8,6 +8,7 @@ use crate::{
         cover,
         install::{self, Install, Kind, Refusal},
         launch::{self, Launch},
+        launching::{self, Phase},
         machine::{self, Machine},
         memory,
         own::{self, Bring, Job, Own, Step},
@@ -216,6 +217,8 @@ pub enum Act {
     AllowWrites,
     ForbidWrites,
     Play,
+    /// Gives up a start before the game's process exists.
+    StopStart,
     OpenOriginal,
     Open(PathBuf),
     Refresh,
@@ -409,6 +412,9 @@ enum Purpose {
     /// A preset chosen on the home page, which is saved at once.
     Quick,
     Restore,
+    /// Shinka Visual Performance wrote its changes, or took them back.
+    Visual(usize),
+    VisualUndone(usize),
 }
 
 /// A preparation in progress. The worker writes the step, the page reads it.
@@ -495,6 +501,8 @@ pub struct App {
     pub pointer: Pointer,
     pub running: Vec<&'static str>,
     pub game: bool,
+    /// The start of this match, step by step.
+    pub start: Option<Arc<launching::Watch>>,
     os_reduce: bool,
     mouse: Option<(f32, f32)>,
     drag: Option<(usize, Target)>,
@@ -599,6 +607,7 @@ impl App {
             pointer: Pointer::default(),
             running: Vec::new(),
             game: false,
+            start: None,
             os_reduce: false,
             mouse: None,
             drag: None,
@@ -909,6 +918,14 @@ impl App {
                     self.launch = None;
                     self.applied = None;
                     match purpose {
+                        Purpose::Visual(n) => {
+                            self.say(Tone::Good, format!("{} e no arquivo. Jogue para medir o efeito.", plural(n, "mudança conferida", "mudanças conferidas")));
+                        }
+                        Purpose::VisualUndone(n) => {
+                            self.prefs.trial = None;
+                            self.store_prefs();
+                            self.say(Tone::Good, format!("{} de volta.", plural(n, "configuração anterior", "configurações anteriores")));
+                        }
                         Purpose::Edit(n) => self.say(Tone::Good, plural(n, "mudança salva", "mudanças salvas")),
                         Purpose::Restore => self.say(Tone::Good, "Configurações restauradas."),
                         // The card shows its name. A notice would cover it.
@@ -922,7 +939,12 @@ impl App {
                 }
                 Err(e) => {
                     self.quick = false;
-                    if matches!(purpose, Purpose::Profile(..) | Purpose::Quick)
+                    if matches!(purpose, Purpose::Visual(_)) {
+                        // Nothing was written, so there is nothing to measure or to undo.
+                        self.prefs.trial = self.lab.trial_before.take();
+                        self.store_prefs();
+                    }
+                    if matches!(purpose, Purpose::Profile(..) | Purpose::Quick | Purpose::Visual(_) | Purpose::VisualUndone(_))
                         && let Some(s) = &mut self.settings
                     {
                         s.discard();
@@ -971,9 +993,17 @@ impl App {
             }
             Done::Game(result) => {
                 self.game = false;
+                let ended = match (self.start.take(), &result) {
+                    (Some(s), Ok(code)) => s.end(*code),
+                    _ => Phase::Idle,
+                };
                 self.match_ended();
-                let detail = play::last_line(&self.state).unwrap_or_default();
+                let detail = play::last_line(&self.state).map(|l| install::known_refusal(&l).unwrap_or(l)).unwrap_or_default();
                 match result {
+                    _ if ended == Phase::Cancelled => self.say(Tone::Info, "Início cancelado. O jogo não foi aberto."),
+                    Ok(code) if ended == Phase::Failed => {
+                        self.say(Tone::Bad, format!("O jogo não abriu. Nada foi perdido. Código {code}. {detail}"));
+                    }
                     Ok(0) => self.say(Tone::Good, "O jogo foi fechado."),
                     Ok(code) => self.say(Tone::Bad, format!("O jogo terminou com o código {code}. {detail}")),
                     Err(e) => self.say(Tone::Bad, format!("A partida não pôde ser acompanhada: {e}")),
@@ -985,6 +1015,7 @@ impl App {
     }
 
     fn replan(&mut self) {
+        self.look_again();
         let (Some(settings), Some(pc)) = (&self.settings, &self.machine) else {
             self.plan = None;
             return;
@@ -1040,7 +1071,10 @@ impl App {
                 if let (true, Some(pc)) = (ready, &self.machine) {
                     let hw = pc.hw.clone();
                     self.spawn("launch", move || {
-                        Done::Launch(launch::resolve(&root, &hw).map(Box::new).map_err(|e| format!("{e:#}")))
+                        Done::Launch(launch::resolve(&root, &hw).map(Box::new).map_err(|e| {
+                            let text = format!("{e:#}");
+                            install::known_refusal(&text).unwrap_or(text)
+                        }))
                     });
                 }
             }
@@ -1050,7 +1084,12 @@ impl App {
 
     /// What the last check found, in Portuguese. None while there is none.
     pub fn health_lines(&self) -> Option<Result<Vec<health::Line>, String>> {
-        Some(self.health.as_ref()?.as_ref().map(|r| health::lines(r, &self.guardrails, self.machine.as_ref().and_then(|m| m.hw.developer_mode))).map_err(String::clone))
+        let native = self.prefs.native && self.root.as_deref().is_some_and(crate::core::native::available);
+        Some(self.health.as_ref()?.as_ref().map(|r| {
+            let mut lines = health::lines(r, &self.guardrails, self.machine.as_ref().and_then(|m| m.hw.developer_mode));
+            lines.retain(|l| !(native && l.id == "rt_gi_ultra"));
+            lines
+        }).map_err(String::clone))
     }
 
     fn diagnose(&mut self) {
@@ -1259,7 +1298,7 @@ impl App {
                 let when = self.snapshots.iter().find(|s| s.id == id).map_or("", |s| s.display_time.as_str());
                 self.dialog = Some(Dialog::Confirm {
                     title: "Restaurar esta cópia?".into(),
-                    body: format!("O lmb.toml volta ao que era antes da gravação de {when}. O arquivo atual também ganha uma cópia, então dá para voltar."),
+                    body: format!("As configurações voltam ao que eram antes da gravação de {when}. O arquivo atual também ganha uma cópia, então dá para voltar."),
                     yes: "Restaurar",
                     act: Act::ConfirmRestore(id),
                 });
@@ -1334,6 +1373,17 @@ impl App {
                 }
             }
             Act::Play => return self.play(),
+            Act::StopStart if self.start.as_ref().is_some_and(|s| s.just_began()) => {}
+            Act::StopStart => {
+                if self.phase().can_stop() {
+                    match launching::ask_to_stop(&self.state) {
+                        Ok(()) => self.say(Tone::Info, "Cancelando o início…"),
+                        Err(e) => self.fail("O início não foi cancelado", &e),
+                    }
+                } else if self.game {
+                    self.say(Tone::Info, "O jogo já está aberto. Feche por dentro dele.");
+                }
+            }
             Act::OpenOriginal => {
                 return self.tools.as_ref().and_then(|t| t.launcher.clone()).map(Effect::Open);
             }
@@ -1387,7 +1437,7 @@ impl App {
                 self.store_prefs();
             }
             Act::HideOnPlay => {
-                self.prefs.hide_on_play = !self.prefs.hide_on_play;
+                self.prefs.keep_on_play = !self.prefs.keep_on_play;
                 self.store_prefs();
             }
             Act::Opening => {
@@ -1447,7 +1497,7 @@ impl App {
                 let own = self.own.as_ref().map(|o| o.root.clone());
                 self.spawn("update", move || {
                     let client = &larp_launcher::updater::WinHttpClient;
-                    let found = update::look(own.as_deref(), env!("CARGO_PKG_VERSION"), client);
+                    let found = update::look(own.as_deref(), crate::core::VERSION, client);
                     Done::Update(found.map_err(|e| format!("{e:#}")))
                 });
             }
@@ -1587,6 +1637,11 @@ impl App {
         })
     }
 
+    /// Who publishes this copy of Shinka, as "dono/projeto".
+    pub fn repository(&self) -> String {
+        self.own.as_ref().and_then(|o| own::repository(&o.root)).unwrap_or_else(|| update::HOME.into())
+    }
+
     /// Whether the package has another engine than the one the game was prepared with.
     pub fn outdated(&self) -> bool {
         self.own.as_ref().is_some_and(|o| o.prepared && o.outdated && self.root.as_deref().is_some_and(|r| crate::core::prefs::same(r, &o.root)))
@@ -1681,7 +1736,7 @@ impl App {
         if blocks == [Block::Protected] {
             self.dialog = Some(Dialog::Confirm {
                 title: "Desativar a proteção para iniciar?".into(),
-                body: "Iniciar o jogo grava registros e travas nesta instalação e pode atualizar o lmb.toml. Enquanto ela estiver protegida, o Shinka só lê. Depois de desativar, clique em Iniciar de novo.".into(),
+                body: "Iniciar o jogo grava registros e travas nesta instalação e pode atualizar o arquivo de configurações. Enquanto ela estiver protegida, o Shinka só lê. Depois de desativar, clique em Iniciar de novo.".into(),
                 yes: "Desativar proteção",
                 act: Act::AllowWrites,
             });
@@ -1715,6 +1770,8 @@ impl App {
         match play::start(&self.state, root, hardware) {
             Ok(mut child) => {
                 self.game = true;
+                let native = self.prefs.native && crate::core::native::available(root);
+                self.start = Some(launching::Watch::begin(&self.state, root, native, self.waker.clone()));
                 self.match_began();
                 self.say(Tone::Info, "Iniciando o jogo…");
                 if !self.prefs.keep_memory {
@@ -1728,6 +1785,11 @@ impl App {
             }
             Err(e) => self.fail("O jogo não foi iniciado", &e),
         }
+    }
+
+    /// Where the start is now. Idle once nothing is starting.
+    pub fn phase(&self) -> Phase {
+        self.start.as_ref().map_or(Phase::Idle, |s| s.phase())
     }
 
     /// The window's close button.

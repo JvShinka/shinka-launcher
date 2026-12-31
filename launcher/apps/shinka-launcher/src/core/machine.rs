@@ -18,6 +18,9 @@ pub struct Machine {
     pub ram_free_mib: u64,
     /// Video memory in use by every program when the hardware was read.
     pub vram_used_mib: Option<u64>,
+    /// What Windows lets one program use now on that card, and the RAM it may borrow.
+    pub vram_budget_mib: Option<u64>,
+    pub vram_shared_mib: Option<u64>,
     pub os: String,
     pub caps: Option<NativeCapabilities>,
     pub caps_error: Option<String>,
@@ -41,6 +44,7 @@ pub fn detect(root: Option<&Path>) -> Machine {
         Some(Err(e)) => (None, Some(format!("{e:#}"))),
         None => (None, None),
     };
+    let (vram_budget_mib, vram_shared_mib) = super::preflight::game_memory();
     Machine {
         hw: discover::hardware(),
         cpu,
@@ -49,15 +53,20 @@ pub fn detect(root: Option<&Path>) -> Machine {
         ram_total_mib: sys.total_memory() >> 20,
         ram_free_mib: sys.available_memory() >> 20,
         vram_used_mib: vram_used().map(|b| b >> 20),
+        vram_budget_mib,
+        vram_shared_mib,
         os: System::long_os_version().unwrap_or_else(|| "Windows".into()),
         caps,
         caps_error,
     }
 }
 
-/// Windows' own counter of dedicated video memory, for the adapter that uses the most.
+/// Windows' own counter of dedicated video memory, only for the card the game takes. Another card of the
+/// PC, such as the integrated one, is never counted in its place.
 fn vram_used() -> Option<u64> {
     use windows::{Win32::System::Performance::*, core::w};
+    let luid = super::preflight::game_card()?;
+    let ours = counter_prefix(luid);
     unsafe {
         let mut query = PDH_HQUERY::default();
         if PdhOpenQueryW(None, 0, &mut query) != 0 {
@@ -77,11 +86,27 @@ fn vram_used() -> Option<u64> {
             if bytes == 0 || PdhGetFormattedCounterArrayW(counter, PDH_FMT_LARGE, &mut bytes, &mut count, Some(items)) != 0 {
                 return None;
             }
-            std::slice::from_raw_parts(items, count as usize).iter().map(|i| i.FmtValue.Anonymous.largeValue.max(0) as u64).max()
+            std::slice::from_raw_parts(items, count as usize)
+                .iter()
+                .filter(|i| i.szName.to_string().is_ok_and(|n| n.to_ascii_lowercase().starts_with(&ours)))
+                .map(|i| i.FmtValue.Anonymous.largeValue.max(0) as u64)
+                .reduce(|a, b| a + b)
         }();
         PdhCloseQuery(query);
         read
     }
+}
+
+/// "luid_0x00000000_0x0000c1b2_": how the counters name an adapter.
+fn counter_prefix(luid: u64) -> String {
+    format!("luid_0x{:08x}_0x{:08x}_", luid >> 32, luid & 0xffff_ffff)
+}
+
+/// Takes out what makers add after the model: "with Radeon Graphics", "8-Core Processor", "CPU @ 3.60GHz".
+fn short_cpu(name: &str) -> String {
+    let name = name.split(" with ").next().unwrap_or(name).split(" @ ").next().unwrap_or(name);
+    let words: Vec<&str> = name.split_whitespace().filter(|w| !matches!(*w, "Processor" | "CPU") && !w.ends_with("-Core")).collect();
+    words.join(" ").replace("(R)", "").replace("(TM)", "")
 }
 
 const NONE: &str = "Indisponível";
@@ -99,7 +124,7 @@ impl Machine {
     pub fn cpu_name(&self) -> String {
         self.cpu
             .as_deref()
-            .map(|c| c.split(" with ").next().unwrap_or(c).trim_end_matches(" 8-Core Processor").to_owned())
+            .map(short_cpu)
             .unwrap_or_else(|| NONE.into())
     }
     pub fn cpu_detail(&self) -> String {
@@ -135,8 +160,15 @@ impl Machine {
     pub fn facts(&self) -> Vec<(&'static str, String)> {
         let mut out = vec![
             ("Processador", format!("{}, {}", self.cpu_name(), self.cpu_detail())),
-            ("Variante do runtime", self.cpu_variant().into()),
+            ("Motor usado", if discover::zen() { "Versão para Zen 5" } else { "Versão comum (AVX2)" }.into()),
             ("Placa de vídeo", format!("{}, {}", self.gpu_name(), self.vram())),
+            (
+                "Memória de vídeo",
+                match (self.vram_budget_mib, self.vram_shared_mib) {
+                    (Some(b), Some(s)) => format!("{} próprios, {} liberados agora. Pode usar até {} da RAM, bem mais lentos", self.vram(), gib(b), gib(s)),
+                    _ => self.vram(),
+                },
+            ),
             ("Driver", self.driver()),
             ("Memória", self.ram()),
             ("Sistema", self.os.clone()),
@@ -202,6 +234,8 @@ impl Machine {
             ram_total_mib: 32_694,
             ram_free_mib: 18_000,
             vram_used_mib: Some(2_150),
+            vram_budget_mib: Some(11_200),
+            vram_shared_mib: Some(16_300),
             os: "Windows 11".into(),
             ..Default::default()
         }
@@ -211,6 +245,20 @@ impl Machine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_and_counters_are_read_for_any_maker() {
+        for (long, short) in [
+            ("AMD Ryzen 7 5800X 8-Core Processor", "AMD Ryzen 7 5800X"),
+            ("AMD Ryzen 9 7950X 16-Core Processor", "AMD Ryzen 9 7950X"),
+            ("AMD Ryzen 7 7840HS with Radeon 780M Graphics", "AMD Ryzen 7 7840HS"),
+            ("Intel(R) Core(TM) i7-9700K CPU @ 3.60GHz", "Intel Core i7-9700K"),
+            ("13th Gen Intel(R) Core(TM) i5-13600K", "13th Gen Intel Core i5-13600K"),
+        ] {
+            assert_eq!(short_cpu(long), short);
+        }
+        assert_eq!(counter_prefix(0x1_0000_c1b2), "luid_0x00000001_0x0000c1b2_");
+    }
 
     #[test]
     fn unknown_facts_say_so() {

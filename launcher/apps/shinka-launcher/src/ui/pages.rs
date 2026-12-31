@@ -109,9 +109,9 @@ pub fn body(app: &App, c: &mut Canvas, a: Rect, popup: &mut Popup) -> f32 {
 fn nothing(app: &App, c: &mut Canvas, a: Rect) -> f32 {
     let _ = app;
     c.text("Escolha uma instalação primeiro", a.x, a.y + 24.0, HEAD, TEXT);
-    c.wrap("Esta página lê os arquivos da instalação preparada, a pasta que tem o ShinkaJogo.exe.", a.x, a.y + 54.0, 620.0, BODY, SOFT);
-    button_row(c, a.x, a.y + 92.0, &[("Escolher pasta", Look::Primary, Act::PickFolder), ("Ver sugestões", Look::Quiet, Act::Go(Page::Install))]);
-    150.0
+    let y = a.y + 54.0 + c.wrap("Esta página lê os arquivos da instalação preparada, a pasta que tem o ShinkaJogo.exe.", a.x, a.y + 54.0, a.w.min(620.0), BODY, SOFT) + 16.0;
+    button_row(c, a.x, y, &[("Escolher pasta", Look::Primary, Act::PickFolder), ("Ver sugestões", Look::Quiet, Act::Go(Page::Install))]);
+    y + 58.0 - a.y
 }
 
 fn intro(c: &mut Canvas, a: Rect, text: &str) -> f32 {
@@ -152,6 +152,14 @@ fn optimize(app: &App, c: &mut Canvas, a: Rect) -> f32 {
         }
         x += w + 8.0;
     }
+    // The last one is the user's own: the options themselves.
+    let own = "Personalizado";
+    let w = button_width(c, own, false);
+    if x + w > a.right() {
+        x = a.x;
+        y += 46.0;
+    }
+    button(c, Rect::new(x, y, w, 38.0), own, Look::Quiet, Act::Go(Page::Settings(Section::Graphics)));
     y += 52.0;
     y += c.wrap(app.profile.about(), a.x, y, a.w.min(820.0), BODY, SOFT) + 20.0;
 
@@ -159,7 +167,7 @@ fn optimize(app: &App, c: &mut Canvas, a: Rect) -> f32 {
         let r = Rect::new(a.x, y, a.w, 66.0);
         card(c, r, Tint::Good);
         c.text(&format!("{} aplicado", done.profile.title()), r.x + 18.0, r.y + 11.0, LABEL, skin::bright());
-        c.text(&format!("{} no lmb.toml, lidas de novo e conferidas.", plural(done.count, "mudança gravada", "mudanças gravadas")), r.x + 18.0, r.y + 34.0, SMALL, SOFT);
+        c.text(&format!("{}. A configuração anterior ficou guardada.", plural(done.count, "mudança gravada e conferida", "mudanças gravadas e conferidas")), r.x + 18.0, r.y + 34.0, SMALL, SOFT);
         if let Some(id) = &done.backup {
             let w = button_width(c, "Desfazer", false);
             button(c, Rect::new(r.right() - w - 14.0, r.y + 14.0, w, 38.0), "Desfazer", Look::Quiet, Act::Restore(id.clone()));
@@ -173,6 +181,15 @@ fn optimize(app: &App, c: &mut Canvas, a: Rect) -> f32 {
         return y - a.y;
     };
 
+    if let Some(start) = &plan.start {
+        let w = a.w.min(820.0);
+        y += c.wrap(&start.why, a.x, y, w, BODY, TEXT) + 6.0;
+        for text in &start.warnings {
+            y += c.wrap(text, a.x, y, w, BODY, GOLD_HI) + 6.0;
+        }
+        link(c, &format!("Ver {}", Profile::Preset(start.preset).title()), a.x, y + 2.0, Act::Profile(Profile::Preset(start.preset)));
+        y += 44.0;
+    }
     if !plan.proposals.is_empty() {
         let (wide, n) = (a.w > 860.0, app.chosen());
         let cols = if wide { (a.w * 0.30, a.w * 0.24) } else { (a.w * 0.42, a.w * 0.48) };
@@ -199,8 +216,7 @@ fn optimize(app: &App, c: &mut Canvas, a: Rect) -> f32 {
             if c.visible(r) {
                 card(c, Rect::new(a.x, y, a.w, h), if p.selected { Tint::Advice } else { Tint::Plain });
                 c.fit(row.label, tx, y + 12.0, cols.0 - 50.0, LABEL, TEXT);
-                let (s, k) = row.location();
-                c.fit(&format!("{s}.{k}"), tx, y + 34.0, cols.0 - 50.0, SMALL, MUTED);
+                c.fit(row.group, tx, y + 34.0, cols.0 - 50.0, SMALL, MUTED);
                 let vx = a.x + cols.0;
                 let used = c.fit(&row.show(&p.from), vx, y + 12.0, cols.1 * 0.46, BODY, MUTED);
                 let ax = vx + used + 10.0;
@@ -294,6 +310,10 @@ fn boosts(app: &App, c: &mut Canvas, a: Rect, top: f32) -> f32 {
     let Some(s) = &app.settings else { return 0.0 };
     let mut y = top;
     let mut group = "";
+    let native = app.prefs.native && app.root.as_deref().is_some_and(crate::core::native::available);
+    if native && !listed_boosts(app).is_empty() {
+        y += c.wrap("O render nativo está ligado: estas chaves e a iluminação ultra só valem no motor normal.", a.x, y, a.w, BODY, GOLD) + 8.0;
+    }
     for i in listed_boosts(app) {
         let b = &BOOSTS[i];
         if b.group != group {
@@ -344,7 +364,7 @@ fn lower(s: &str) -> String {
 fn settings(app: &App, c: &mut Canvas, a: Rect, popup: &mut Popup) -> f32 {
     let mut y = a.y;
     if let Some(e) = &app.settings_error {
-        y += c.wrap(&format!("lmb.toml não pôde ser lido, então nada aqui pode ser salvo. {e}"), a.x, y, a.w, BODY, CLAY) + 14.0;
+        y += c.wrap(&format!("O arquivo de configurações não pôde ser lido, então nada aqui pode ser salvo. {e}"), a.x, y, a.w, BODY, CLAY) + 14.0;
     } else if app.root.is_none() {
         y += c.wrap("Nenhuma instalação escolhida: estes são os valores padrão.", a.x, y, a.w, BODY, GOLD) + 14.0;
     } else if app.settings.is_none() {
@@ -553,7 +573,6 @@ pub fn inspector(app: &App, c: &mut Canvas, r: Rect) {
     y += 32.0;
     y += c.wrap(row.label, r.x, y, r.w, HEAD, TEXT) + 8.0;
     y += c.wrap(row.about, r.x, y, r.w, BODY, SOFT) + 16.0;
-    let (section, key) = row.location();
     let saved = app.settings.as_ref().map(|s| s.saved_value(i));
     let value = app.value(i);
     let choices: Vec<_> = app.options(i).into_iter().filter_map(|(raw, name)| text_pt::choice(row.key(), &raw).map(|t| (raw, name, t))).collect();
@@ -581,8 +600,6 @@ pub fn inspector(app: &App, c: &mut Canvas, r: Rect) {
     }
     facts.push(("Padrão", row.show(row.default())));
     facts.push(("Quando vale", row.applies().into()));
-    facts.push(("Chave", format!("[{section}] {key}")));
-    facts.push(("Nome original", row.source.label().into()));
     if matches!(row.control, Control::Slider { .. } | Control::Number { .. }) {
         facts.push(("Aceita", row.limits()));
     }
@@ -617,7 +634,7 @@ pub fn menu(app: &App, c: &mut Canvas, row: usize, anchor: Rect, open: f32) -> f
     let above = anchor.y - 18.0;
     let up = below < full.min(260.0) && above > below;
     let h = full.min(if up { above } else { below }).min(440.0);
-    let y = if up { anchor.y - h - 6.0 } else { anchor.bottom() + 6.0 };
+    let y = (if up { anchor.y - h - 6.0 } else { anchor.bottom() + 6.0 }).min(c.h - h - 12.0).max(12.0);
     let r = Rect::new(anchor.right() - w, y, w, h);
     let max = (full - h).max(0.0);
     // The keyboard can move past the visible part, so follow the focused option.
@@ -806,7 +823,7 @@ fn own_section(app: &App, c: &mut Canvas, a: Rect, y: f32) -> f32 {
             h += c.wrap(&format!("Copiar de {}. A instalação de lá só é lida.", donor.display()), a.x, y + h, w, SMALL, MUTED) + 10.0;
             for (part, on, title, detail) in [
                 (Part::Textures, app.bring.textures, "Texturas prontas", "Evita preparar tudo de novo. São cerca de 65 GB, conferidos depois da cópia."),
-                (Part::Settings, app.bring.settings, "Configurações", "O lmb.toml atual, com as pastas trocadas para as do Shinka."),
+                (Part::Settings, app.bring.settings, "Configurações", "As escolhas atuais, com as pastas trocadas para as do Shinka."),
                 (Part::Saves, app.bring.saves, "Jogos salvos", "Uma cópia conferida. Os originais ficam onde estão."),
             ] {
                 widgets::check(c, Rect::new(a.x + 2.0, y + h + 6.0, 20.0, 20.0), on, Act::Bring(part));
@@ -853,7 +870,7 @@ fn tools_section(app: &App, c: &mut Canvas, a: Rect, y: f32) -> f32 {
             h += c.wrap(&format!("{} não tem mais o launcher nem as ferramentas. Isso não impede de jogar.", p.display()), a.x, y + h, w, BODY, GOLD) + 14.0;
         }
         (None, None) => {
-            h += c.wrap("Não configurado. É opcional: só serve para refazer o Native Setup, importar mods, instalar o VISE, restaurar jogos salvos e aplicar atualizações pelo launcher original.", a.x, y + h, w, BODY, SOFT) + 14.0;
+            h += c.wrap("Não configurado. É opcional: só serve para refazer a preparação, importar mods, instalar o VISE, restaurar jogos salvos e aplicar atualizações pelo launcher original.", a.x, y + h, w, BODY, SOFT) + 14.0;
         }
     }
     let mut items = vec![(if app.prefs.tools.is_some() { "Trocar pasta" } else { "Escolher ferramentas" }, Look::Quiet, Act::PickTools)];
@@ -990,7 +1007,7 @@ fn install(app: &App, c: &mut Canvas, a: Rect) -> f32 {
             ];
             if let Some(f) = i.runtime.as_ref().filter(|_| app.fold) {
                 facts.push(("Tipo", if i.kind == Kind::Native { "Nativa" } else { "Formato antigo, com o motor em bin" }.into()));
-                facts.push(("Runtime", format!("{}, {}", f.name, larp_launcher::updater::format_bytes(f.bytes))));
+                facts.push(("Motor", format!("{}, {}", f.name, larp_launcher::updater::format_bytes(f.bytes))));
                 facts.push(("SHA-256", f.sha256.clone()));
             }
             facts.push(("Cópias", i.backups.to_string()));
@@ -1051,5 +1068,21 @@ fn install(app: &App, c: &mut Canvas, a: Rect) -> f32 {
     if app.fold {
         y += section(c, a, y, Tint::Plain, |c, a| tools_section(app, c, a, a.y));
     }
+    y += section(c, a, y, Tint::Plain, |c, a| privacy(app, c, a));
     y - a.y
+}
+
+fn privacy(app: &App, c: &mut Canvas, a: Rect) -> f32 {
+    let mut y = a.y;
+    c.text("Privacidade", a.x, y, HEAD, TEXT);
+    y += 32.0;
+    for text in [
+        "O Shinka não tem conta nem anúncios e não envia estatísticas. Ele só usa a internet quando você clica em procurar atualizações, baixar um componente ou abrir uma página.",
+        "Preferências, histórico de desempenho e relatórios ficam só neste PC, na pasta abaixo. Para remover o Shinka, feche-o, guarde os jogos salvos que quiser e apague a pasta dele e esta.",
+    ] {
+        y += c.wrap(text, a.x, y, a.w, BODY, SOFT) + 8.0;
+    }
+    y += c.wrap(&app.state.display().to_string(), a.x, y, a.w, SMALL, MUTED) + 12.0;
+    button_row(c, a.x, y, &[("Abrir pasta dos dados", Look::Quiet, Act::Open(app.state.clone()))]);
+    y + 40.0 - a.y
 }

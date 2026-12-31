@@ -112,8 +112,9 @@ fn play(app: &App, c: &mut Canvas, r: Rect, popup: &mut Popup) {
     let (title, line, tint) = match (app.root.is_some(), install) {
         (false, _) => ("ESCOLHA A INSTALAÇÃO", "Aponte a pasta preparada, a que tem o ShinkaJogo.exe.".to_owned(), Tint::Advice),
         (true, None) => ("LENDO A INSTALAÇÃO", "Conferindo versão, texturas e configurações.".to_owned(), Tint::Plain),
+        (true, Some(_)) if app.phase().starting() => ("INICIANDO O JOGO", format!("{}…", app.phase().text()), Tint::Plain),
         (true, Some(_)) if playing => ("JOGO EM EXECUÇÃO", "As configurações ficam só para leitura até você fechar o jogo.".to_owned(), Tint::Good),
-        (true, Some(_)) if preparing => ("PREPARANDO O JOGO", "O Native Setup está trabalhando nesta instalação.".to_owned(), Tint::Advice),
+        (true, Some(_)) if preparing => ("PREPARANDO O JOGO", "A preparação do jogo está em andamento nesta instalação.".to_owned(), Tint::Advice),
         (true, Some(_)) if app.preparing.is_some() => ("PREPARANDO A PASTA", "Acompanhe na página Instalação.".to_owned(), Tint::Advice),
         (true, Some(_)) if app.outdated() => ("MOTOR NOVO", "Falta preparar a pasta uma vez. Leva cerca de um minuto.".to_owned(), Tint::Advice),
         (true, Some(i)) => match i.ready() {
@@ -160,8 +161,10 @@ fn play(app: &App, c: &mut Canvas, r: Rect, popup: &mut Popup) {
         icon_button(c, first, icons::REFRESH, "PREPARAR", Look::Primary, Act::Prepare);
     } else if ready && app.preparing.is_none() {
         icon_button(c, first, icons::START, "INICIAR", Look::Primary, Act::Play);
+    } else if app.phase().can_stop() {
+        icon_button(c, first, icons::CLOSE, "CANCELAR INÍCIO", Look::Quiet, Act::StopStart);
     } else {
-        disabled(c, first, if playing { "EM EXECUÇÃO" } else { "INICIAR" });
+        disabled(c, first, if app.phase().starting() { "INICIANDO" } else if playing { "EM EXECUÇÃO" } else { "INICIAR" });
     }
     icon_button(c, Rect::new(x + half + 18.0, by, half, 56.0), icons::GEAR, "OTIMIZAR PARA MEU PC", Look::Advice, Act::Go(Page::Optimize));
 
@@ -170,7 +173,7 @@ fn play(app: &App, c: &mut Canvas, r: Rect, popup: &mut Popup) {
     let runtime = install.and_then(|i| i.version.clone()).map_or("—".into(), |v| v.trim_start_matches('v').to_owned());
     let native = app.root.as_deref().is_some_and(crate::core::native::available);
     let tiles = [
-        (icons::TIMER, "Runtime", runtime),
+        (icons::TIMER, "Motor", runtime),
         ("", "Render nativo", if !native { "Não incluído" } else if app.prefs.native { "Ligado" } else { "Desligado" }.to_owned()),
         (icons::SLIDERS, "Predefinição", app.settings.as_ref().map_or("—".into(), |s| crate::core::catalog::index("profile").map_or("—".into(), |i| ROWS[i].show(&s.value(i))))),
         ("", "Gravação", if app.root.is_none() { "—" } else if app.writable() { "Liberada" } else { "Desativada" }.to_owned()),
@@ -267,10 +270,21 @@ fn upscaling(app: &App) -> bool {
     index("upscaler").is_some_and(|i| app.value(i) != "off")
 }
 
+/// Which setting decides the size the game is drawn at. With Ray Reconstruction on, it is its mode.
+fn mode_in_use(app: &App) -> &'static str {
+    let rr = index("rr_mode").is_some_and(|i| !matches!(app.value(i).as_str(), "off" | "default" | ""));
+    let ultra = native_on(app) && index("upscaler_mode").is_some_and(|i| app.value(i) == "ultra-quality");
+    if rr && !ultra { "rr_mode" } else { "upscaler_mode" }
+}
+
+fn native_on(app: &App) -> bool {
+    app.prefs.native && app.root.as_deref().is_some_and(crate::core::native::available)
+}
+
 fn summary(app: &App) -> String {
     let mut out = String::new();
     if app.settings.is_some() {
-        out = if upscaling(app) { format!("{} em {}", shown(app, "upscaler"), shown(app, "upscaler_mode")) } else { "Sem upscaling".into() };
+        out = if upscaling(app) { format!("{} em {}", shown(app, "upscaler"), shown(app, mode_in_use(app))) } else { "Sem upscaling".into() };
     }
     if let Some(m) = &app.machine
         && let Some(size) = &m.hw.resolution
@@ -439,7 +453,7 @@ fn notices(app: &App) -> Vec<Notice> {
     };
     if let Some(e) = &app.settings_error {
         let copies = app.root.as_ref().map(|r| ("Abrir cópias", Act::Open(r.join("settings-backup"))));
-        add(Tint::Bad, "lmb.toml não pôde ser lido", e, copies);
+        add(Tint::Bad, "As configurações não puderam ser lidas", e, copies);
     }
     if let Some(version) = app.own.as_ref().and_then(|o| o.newer.as_ref()) {
         if app.busy("install-update") {

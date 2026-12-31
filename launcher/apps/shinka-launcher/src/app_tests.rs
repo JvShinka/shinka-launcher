@@ -733,7 +733,7 @@ fn the_engine_switches_live_under_experimental_and_in_the_search() {
     b.draw();
     assert!(boosts(&b) > 0);
     b.app.go(Page::Home);
-    b.app.query = "luz do 1.0".into();
+    b.app.query = "reage mais".into();
     b.draw();
     assert_eq!(boosts(&b), 1);
 }
@@ -1134,6 +1134,10 @@ fn the_first_start_asks_three_things_and_nothing_else() {
     b.app.settle();
     assert!(b.app.first_ready(), "{:?}", b.app.first.as_ref().unwrap().game);
     b.click(Act::First(FirstAct::To(Stage::Saves)));
+    // The disks are looked at only when the person asks.
+    assert!(!b.app.busy("first-saves") && b.app.first.as_ref().unwrap().found.is_none());
+    b.draw();
+    assert!(b.app.targets().iter().any(|t| t.act == Act::First(FirstAct::FindSaves)));
     b.app.first_done(FirstDone::Found(Vec::new()));
     assert_eq!(b.click(Act::First(FirstAct::PickSaves)), Some(Effect::PickSaves));
     b.app.act(Act::First(FirstAct::UseSaves(b.root.clone())));
@@ -1216,4 +1220,95 @@ fn a_warning_about_a_setting_is_solved_by_its_button() {
     b.app.act(Act::Fix(Fix::Set("rt_gi_ultra", "off")));
     b.draw();
     assert_eq!((b.app.value(row).as_str(), b.app.settings.as_ref().unwrap().dirty()), ("off", false));
+}
+
+/// Matches as they are kept, `ms` per frame, all in the same scenes.
+fn played(ids: std::ops::Range<u64>, ms: f32) -> Vec<crate::core::perf::Summary> {
+    use crate::core::perf::{Band, Summary};
+    ids.map(|id| Summary { id, setup: "a".into(), free: 20, vram_peak: 6_000, vram_budget: 11_200, bands: [(4_000, Band { readings: 20, ms_sum: ms * 20.0 })].into(), ..Default::default() }).collect()
+}
+
+#[test]
+fn svpi_changes_only_what_is_ticked_measures_and_gives_back() {
+    use crate::{app::lab::{LabAct, Tab}, core::svpi::{Effect as Measured, Mode}};
+    let mut b = bench(true).limited();
+    let before = b.toml();
+    b.app.act(Act::Lab(LabAct::Tab(Tab::Visual)));
+    b.draw();
+    assert!(b.app.lab.visual.is_empty() && b.app.prefs.visual == Mode::Off, "começa desligado");
+    b.app.lab.matches = played(10..13, 33.0);
+    b.click(Act::Lab(LabAct::Mode(Mode::Smart)));
+    assert_eq!(b.app.lab.visual.iter().map(|p| (ROWS[p.row].key(), p.to.as_str())).collect::<Vec<_>>(), [("vram_limit", "off")]);
+    assert_eq!(b.toml(), before, "escolher o modo não grava");
+    b.click(Act::Lab(LabAct::Tick(0)));
+    assert!(!b.app.targets().iter().any(|t| t.act == Act::Lab(LabAct::Improve)), "sem nada marcado não há o que aplicar");
+    b.click(Act::Lab(LabAct::Tick(0)));
+    b.click(Act::Lab(LabAct::Improve));
+    assert_eq!(b.app.value(index("vram_limit").unwrap()), "off");
+    let at = b.app.trial().expect("em uso").at;
+    assert_eq!(b.app.visual_effect(), Some(Measured::Waiting { before: 3, after: 0 }));
+    b.app.lab.matches.extend(played(at + 1..at + 4, 25.0));
+    assert!(matches!(b.app.visual_effect(), Some(Measured::Faster { .. })));
+
+    // The state lives in the preferences: closing in the middle loses nothing.
+    let kept = crate::core::prefs::Prefs::load(&b.app.state);
+    assert_eq!(kept.trial, b.app.prefs.trial);
+
+    // Another driver: the numbers from before say nothing any more, and undoing still works.
+    b.app.machine.as_mut().unwrap().hw.driver_version = Some("999.99".into());
+    assert_eq!(b.app.visual_effect(), Some(Measured::OtherPc));
+    b.click(Act::Lab(LabAct::Undone));
+    assert_eq!(b.app.value(index("vram_limit").unwrap()), "80");
+    assert!(b.app.trial().is_none() && b.app.prefs.trial.is_none());
+}
+
+#[test]
+fn svpi_that_cannot_write_changes_nothing_and_a_damaged_state_starts_over() {
+    use crate::{app::lab::LabAct, core::svpi::Mode};
+    let mut b = bench(false).limited();
+    let before = b.toml();
+    b.app.act(Act::Lab(LabAct::Mode(Mode::Smart)));
+    b.app.act(Act::Lab(LabAct::Improve));
+    b.app.settle();
+    assert!(matches!(b.app.dialog, Some(Dialog::Blocked(_))) && b.app.prefs.trial.is_none());
+    assert_eq!(b.toml(), before);
+    let file = b.app.state.join("shinka.json");
+    let text = fs::read_to_string(&file).unwrap();
+    let mut kept: serde_json::Value = serde_json::from_str(&text).unwrap();
+    kept["trial"] = "quebrado".into();
+    kept["visual"] = 12.into();
+    fs::write(&file, kept.to_string()).unwrap();
+    let prefs = crate::core::prefs::Prefs::load(&b.app.state);
+    assert!(prefs.trial.is_none() && prefs.visual == Mode::Off);
+    assert_eq!(prefs.selected, b.app.prefs.selected, "o resto continua");
+}
+
+#[test]
+fn the_start_shows_its_real_step_and_can_be_cancelled_only_before_the_game() {
+    use crate::core::launching::{Phase, Watch};
+    let mut b = bench(true);
+    b.app.game = true;
+    b.app.start = Some(Watch::fixed(Phase::Validating));
+    b.click(Act::StopStart);
+    assert!(b.app.state.join("inicio-cancelar.txt").exists());
+    assert_eq!(b.app.act(Act::Play), None, "nunca dois inícios");
+    // The second click of a double click is not a wish to cancel. A click after it is.
+    std::fs::remove_file(b.app.state.join("inicio-cancelar.txt")).unwrap();
+    b.app.start = Some(Watch::begin(&b.app.state, &b.app.state, true, std::sync::Arc::new(|| {})));
+    b.click(Act::StopStart);
+    assert!(!b.app.state.join("inicio-cancelar.txt").exists());
+    std::thread::sleep(std::time::Duration::from_millis(850));
+    b.click(Act::StopStart);
+    assert!(b.app.state.join("inicio-cancelar.txt").exists());
+    for phase in [Phase::Launching, Phase::CompilingShaders { done: 5, total: 90 }, Phase::WaitingForWindow, Phase::Running] {
+        b.app.start = Some(Watch::fixed(phase));
+        b.draw();
+        assert!(!b.app.targets().iter().any(|t| matches!(t.act, Act::StopStart | Act::Play)), "{phase:?}");
+    }
+    // A game that leaves before its window is told as what it is, and the button comes back.
+    b.app.start = Some(Watch::fixed(Phase::Launching));
+    b.app.finish(Done::Game(Ok(3)));
+    b.draw();
+    assert!(!b.app.game && b.app.phase() == Phase::Idle);
+    assert!(b.app.targets().iter().any(|t| t.act == Act::Play));
 }

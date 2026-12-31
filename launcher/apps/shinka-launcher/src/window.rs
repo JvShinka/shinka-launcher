@@ -2,7 +2,10 @@
 //! (GPL-3.0): same renderer, with WARP and a software copy as fallbacks.
 use crate::{
     app::{Act, App, Cursor, Effect, Input, Key, Tone},
-    core::prefs::{Prefs, adopt_profile_state, state_dir},
+    core::{
+        launching::{Phase, Watch},
+        prefs::{Prefs, adopt_profile_state, state_dir},
+    },
     leap::Leap,
     opening::{Opening, Place},
 };
@@ -43,6 +46,8 @@ use windows::{
 const WM_MOUSELEAVE: u32 = 0x02a3;
 const WM_NCMOUSELEAVE: u32 = 0x02a2;
 const WM_WAKE: u32 = WM_APP + 1;
+/// A click on the icon beside the clock, or a second start while the window is there.
+const WM_TRAY: u32 = WM_APP + 2;
 const CLASS: PCWSTR = w!("ShinkaLauncherWindow");
 const TITLE: PCWSTR = w!("Shinka Launcher");
 const FORMAT: DXGI_FORMAT = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -673,6 +678,15 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LR
                 LRESULT(0)
             }
             WM_ERASEBKGND => LRESULT(1),
+            WM_TRAY => {
+                if matches!(l.0 as u32, WM_LBUTTONUP | WM_RBUTTONUP) {
+                    remove_tray(hwnd);
+                    let _ = ShowWindow(hwnd, SW_RESTORE);
+                    let _ = SetForegroundWindow(hwnd);
+                    send(Event::Changed);
+                }
+                LRESULT(0)
+            }
             WM_CLOSE => {
                 send(Event::Close);
                 LRESULT(0)
@@ -694,6 +708,37 @@ fn work_area(hwnd: Option<HWND>) -> RECT {
         }
         RECT { left: 0, top: 0, right: GetSystemMetrics(SM_CXSCREEN), bottom: GetSystemMetrics(SM_CYSCREEN) }
     }
+}
+
+fn tray_data(hwnd: HWND) -> NOTIFYICONDATAW {
+    NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: hwnd, uID: 1, ..Default::default() }
+}
+
+/// Leaves only an icon beside the clock. False when Windows has nowhere to put it: the window then
+/// stays minimized on the taskbar, where it can still be reached.
+fn to_tray(hwnd: HWND) -> bool {
+    unsafe {
+        let _ = ShowWindow(hwnd, SW_MINIMIZE);
+        let mut data = tray_data(hwnd);
+        data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+        data.uCallbackMessage = WM_TRAY;
+        data.hIcon = GetModuleHandleW(None)
+            .and_then(|m| LoadIconW(Some(m.into()), PCWSTR(1 as _)))
+            .or_else(|_| LoadIconW(None, IDI_APPLICATION))
+            .unwrap_or_default();
+        for (to, from) in data.szTip.iter_mut().zip("Shinka Launcher".encode_utf16()) {
+            *to = from;
+        }
+        let put = Shell_NotifyIconW(NIM_ADD, &data).as_bool();
+        if put {
+            let _ = ShowWindow(hwnd, SW_HIDE);
+        }
+        put
+    }
+}
+
+fn remove_tray(hwnd: HWND) {
+    let _ = unsafe { Shell_NotifyIconW(NIM_DELETE, &tray_data(hwnd)) };
 }
 
 /// Whether Windows itself asks applications not to animate.
@@ -761,13 +806,15 @@ struct View {
     shown: Option<u32>,
     /// "Iniciar" on its way to the whole screen.
     leap: Option<Leap>,
-    /// The launcher minimizes once the leap covers it.
+    /// The launcher goes away once the game exists and the leap, if any, covers it.
     hides: bool,
+    /// Sent beside the clock for the match that is running.
+    tray: bool,
 }
 
 impl View {
     fn new(app: App, surface: Surface) -> Self {
-        Self { app, surface, spec: OutputSpec::new(0, 0, 0), animating: false, last_error: String::new(), opening: None, shown: None, leap: None, hides: false }
+        Self { app, surface, spec: OutputSpec::new(0, 0, 0), animating: false, last_error: String::new(), opening: None, shown: None, leap: None, hides: false, tray: false }
     }
 
     /// Returns false while nothing can be seen.
@@ -859,18 +906,24 @@ impl View {
         let s = inside.scale;
         let b = button.unwrap_or_else(|| Rect::new(inside.w as f32 * 0.5 - 110.0 * s, inside.h as f32 * 0.5 - 28.0 * s, 220.0 * s, 56.0 * s));
         let from = Rect::new((inside.x - screen.x) as f32 + b.x, (inside.y - screen.y) as f32 + b.y, b.w, b.h);
-        Leap::start(Place { scale: s, ..screen }, from, self.app.prefs.look)
+        Leap::start(Place { scale: s, ..screen }, from, self.app.prefs.look, self.app.start.clone().unwrap_or_else(|| Watch::fixed(Phase::Launching)))
     }
 
     /// Follows the leap: the launcher hides under it, and it leaves with a match that did not open.
     fn follow(&mut self) {
-        let Some(leap) = &self.leap else { return };
         if !self.app.game {
-            leap.leave();
+            self.hides = false;
         }
-        let (covered, ended) = (leap.covered(), leap.ended());
-        if covered && std::mem::take(&mut self.hides) && self.app.game {
-            self.effect(Effect::Minimize);
+        let ended = self.leap.as_ref().is_some_and(|leap| {
+            if !self.app.game {
+                leap.leave();
+            }
+            leap.ended()
+        });
+        // Until the game exists the window stays: it is where the start can still be cancelled.
+        if self.hides && self.app.phase().opened() && self.leap.as_ref().is_none_or(|l| l.covered()) {
+            self.hides = false;
+            self.tray = to_tray(self.surface.hwnd);
         }
         if ended {
             self.leap = None;
@@ -914,7 +967,7 @@ impl View {
                 }
             }
             Effect::Web(url) => {
-                let shown = crate::core::components::official(&url)
+                let shown = crate::core::components::official(&url, &self.app.repository())
                     && unsafe { ShellExecuteW(Some(self.surface.hwnd), w!("open"), &HSTRING::from(url.as_str()), None, None, SW_SHOW) }.0 as usize > 32;
                 if !shown {
                     self.app.say(Tone::Bad, "O navegador não abriu a página.");
@@ -923,11 +976,9 @@ impl View {
             Effect::Launch(root, hardware) => {
                 let button = self.app.play_button();
                 self.app.launch(&root, &hardware);
+                self.hides = self.app.game && !self.app.prefs.keep_on_play;
                 if self.app.leaps() {
                     self.leap = Some(self.leap_from(button));
-                    self.hides = self.app.prefs.hide_on_play;
-                } else if self.app.game && self.app.prefs.hide_on_play {
-                    return self.effect(Effect::Minimize);
                 }
             }
             Effect::Opening if self.opening.is_none() => {
@@ -973,6 +1024,9 @@ fn claim() -> Result<Option<Instance>> {
             return Ok(Some(Instance(handle)));
         }
         if let Ok(hwnd) = FindWindowW(CLASS, TITLE) {
+            if !IsWindowVisible(hwnd).as_bool() {
+                let _ = PostMessageW(Some(hwnd), WM_TRAY, WPARAM(0), LPARAM(WM_LBUTTONUP as isize));
+            }
             if IsIconic(hwnd).as_bool() {
                 let _ = ShowWindow(hwnd, SW_RESTORE);
             }
@@ -1140,6 +1194,16 @@ fn events() -> Result<Option<PathBuf>> {
             break;
         }
         v.follow();
+        // The match is over, or never opened: the window comes back to say so, without taking the focus.
+        if v.tray && !v.app.game {
+            v.tray = false;
+            if !unsafe { IsWindowVisible(hwnd) }.as_bool() {
+                remove_tray(hwnd);
+                let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+                let _ = unsafe { ShowWindow(hwnd, SW_RESTORE) };
+                dirty = true;
+            }
+        }
         dirty |= v.tend();
         let visible = v.render(dirty);
         dirty = !visible;

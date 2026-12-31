@@ -1,0 +1,45 @@
+# Compila e testa cada mudança. Não publica nada e não usa segredos.
+name: Conferir
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: conferir-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: never
+    defaults:
+      run:
+        working-directory: launcher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: rustup toolchain install 1.98.1 --profile minimal --component clippy --no-self-update
+      - name: Testes do launcher
+        run: cargo +1.98.1 test --locked -p shinka-launcher
+      - name: Avisos do compilador
+        run: cargo +1.98.1 clippy --locked -p shinka-launcher --all-targets
+      - name: Compilar
+        run: cargo +1.98.1 build --locked --release -p shinka-launcher
+  bibliotecas:
+    # Compara as versões do Cargo.lock com a lista pública de falhas conhecidas (RustSec).
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Instalar o cargo-audit
+        run: cargo install cargo-audit --locked
+      - name: Falhas conhecidas
+        run: cargo audit --file launcher/Cargo.lock

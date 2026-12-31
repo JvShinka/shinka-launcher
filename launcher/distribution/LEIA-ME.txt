@@ -1,0 +1,27 @@
+LEIA-ME DO SHINKA LAUNCHER
+
+O que é
+Um launcher para instalações do LarpMoreBetter. Este pacote traz só o launcher: nem o jogo, nem o motor.
+
+Como usar
+1. Extraia o ZIP inteiro. Não abra de dentro dele.
+2. Se você já usa o Shinka, feche-o e ponha o ShinkaLauncher.exe novo no lugar do antigo. As suas
+   configurações e jogos salvos continuam.
+3. Se é a primeira vez, abra o ShinkaLauncher.exe e escolha a pasta do jogo já preparado.
+
+Requisitos
+Windows 10 22H2 ou 11 de 64 bits, processador com AVX2 e placa com Direct3D 12.
+Foi testado em poucos PCs. Pode não funcionar em todos.
+
+Aviso do Windows ou do antivírus
+Este programa ainda não tem assinatura digital, por isso o Windows pode dizer que não conhece quem o fez.
+Compare o SHA-256 do ZIP com o publicado na página de versões. Se o antivírus acusar algum arquivo, não
+desligue a proteção: avise em https://github.com/JvShinka/shinka-launcher/issues
+
+Privacidade
+O Shinka só usa a internet quando você clica para isso. Os detalhes estão em PRIVACIDADE.txt, e lá também
+está como remover tudo.
+
+Licença
+Software livre, sob a GPL-3.0 (LICENSE.txt), baseado no LarpMoreBetter e no larp-frontier (CREDITOS.txt).
+O código-fonte está em https://github.com/JvShinka/shinka-launcher

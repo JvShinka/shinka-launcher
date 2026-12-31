@@ -53,7 +53,7 @@ impl Problem {
             ),
             Self::ToolsOnly => "Ela tem ferramentas de preparo, mas o jogo ainda não foi preparado nela. Escolha a pasta que tem o ShinkaJogo.exe, ou use esta como diretório de ferramentas na página Instalação.".into(),
             Self::Missing(files) => format!(
-                "A pasta parece uma instalação preparada, mas falta {}. Sem isso o jogo não abre. Esses arquivos são criados pelo Native Setup.",
+                "A pasta parece uma instalação preparada, mas falta {}. Sem isso o jogo não abre. Esses arquivos são criados pela preparação do jogo.",
                 list(files)
             ),
         }
@@ -238,12 +238,41 @@ fn fact(path: &Path) -> Option<FileFact> {
 fn unfinished(root: &Path, journal: &Result<Option<SetupJournal>>) -> Option<String> {
     let error = native_setup::recorded_state(root).err()?;
     Some(match journal {
-        Err(e) => format!("O registro da preparação (moonshot-setup.json) não pôde ser lido: {e:#}"),
+        Err(e) => format!("O registro da preparação não pôde ser lido. Detalhe: {e:#}"),
         Ok(Some(j)) if j.pending.is_some() || j.conversion.is_none() => {
-            "O Native Setup começou nesta pasta, mas não terminou a preparação do executável.".into()
+            "A preparação do jogo começou nesta pasta, mas não terminou o executável.".into()
         }
-        _ => format!("Os registros da preparação não conferem com os arquivos: {error:#}"),
+        _ => refusal(&format!("{error:#}")),
     })
+}
+
+fn refusal(text: &str) -> String {
+    known_refusal(text).unwrap_or_else(|| format!("Os registros da preparação não conferem com os arquivos. Detalhe: {text}"))
+}
+
+/// The refusals of the original code, said in Portuguese. The whole text stays in the logs.
+pub fn known_refusal(text: &str) -> Option<String> {
+    const KNOWN: [(&str, &str); 14] = [
+        ("The update changed", "O motor foi atualizado, mas o executável do jogo ainda é o anterior."),
+        ("Setup has not finished", "A preparação do jogo não terminou nesta pasta."),
+        ("Finish texture baking", "Ainda faltam pacotes de textura."),
+        ("was changed after setup", "Um arquivo do motor foi trocado depois da preparação."),
+        ("shader pack is missing", "O pacote de shaders preparado está ausente ou incompleto."),
+        ("shader setup file is missing", "Um arquivo usado para preparar os shaders mudou ou sumiu."),
+        ("belongs to another build", "O pacote de shaders é de outra versão do motor."),
+        ("older cache format", "O pacote de shaders usa um formato antigo."),
+        ("does not match the setup journal", "O motor desta pasta não é o que foi preparado."),
+        ("runtime variant has changed", "O tipo de motor mudou depois da preparação."),
+        ("changed since setup", "Os arquivos do jogo original mudaram depois da preparação."),
+        ("does not match larp-manifest.sha256", "Um arquivo do motor foi trocado depois da preparação."),
+        ("does not match shinka-manifest.sha256", "Um arquivo do motor foi trocado depois da preparação."),
+        ("Cannot read", "Falta um registro da preparação nesta pasta."),
+    ];
+    if text.contains("The source game folder") {
+        return Some("A pasta do jogo original não foi encontrada ou está incompleta. Ligue o disco ou escolha a pasta de novo.".into());
+    }
+    let (_, plain) = KNOWN.iter().find(|(said, _)| text.contains(said))?;
+    Some(format!("{plain} Prepare o jogo de novo ou volte à versão anterior."))
 }
 
 /// Shinka's packages also carry the version of the code they come from, which the game's files and
@@ -251,8 +280,7 @@ fn unfinished(root: &Path, journal: &Result<Option<SetupJournal>>) -> Option<Str
 fn own_version(root: &Path) -> Option<String> {
     let text = std::fs::read(root.join(native_setup::RELEASE_MANIFEST)).ok()?;
     let v: serde_json::Value = serde_json::from_slice(text.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&text)).ok()?;
-    let version = v["shinka_version"].as_str()?;
-    Some(version.strip_suffix(".0").unwrap_or(version).to_owned())
+    Some(v["shinka_version"].as_str()?.to_owned())
 }
 
 /// Everything here is read-only.
@@ -284,6 +312,16 @@ mod tests {
     use crate::core::{fixture, settings::Settings, tools};
 
     #[test]
+    fn a_refusal_of_the_original_code_is_said_in_portuguese() {
+        let said = refusal("Open the launcher and run setup again: larp-manifest.json does not match larp-manifest.sha256");
+        assert_eq!(said, "Um arquivo do motor foi trocado depois da preparação. Prepare o jogo de novo ou volte à versão anterior.");
+        assert!(known_refusal("larp_runtime.dll was changed after setup").is_some());
+        assert!(known_refusal("The update changed larp_runtime.dll. Open the launcher").unwrap().starts_with("O motor foi atualizado"));
+        assert!(known_refusal("The source game folder is not at D:\\x.").unwrap().contains("Ligue o disco"));
+        assert!(refusal("something new").ends_with("Detalhe: something new"));
+    }
+
+    #[test]
     fn a_prepared_install_needs_no_original_launcher_or_tools() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("jogos").join("jogo");
@@ -300,11 +338,10 @@ mod tests {
 
     #[test]
     fn people_see_the_version_of_shinka_and_not_of_the_code_it_comes_from() {
-        assert_eq!(env!("CARGO_PKG_VERSION").trim_end_matches(".0"), crate::core::VERSION.trim_end_matches(".0"));
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join(native_setup::RELEASE_MANIFEST);
         fs::write(&file, r#"{"version":"0.9.1","shinka_version":"1.4.0"}"#).unwrap();
-        assert_eq!(own_version(dir.path()).as_deref(), Some("1.4"));
+        assert_eq!(own_version(dir.path()).as_deref(), Some("1.4.0"));
         fs::write(&file, r#"{"version":"0.9.1"}"#).unwrap();
         assert_eq!(own_version(dir.path()), None);
     }
@@ -329,7 +366,7 @@ mod tests {
         fs::write(dir.path().join("shinka-manifest.json"), b"{}").unwrap();
         let seen = inspect(&validate(dir.path()).unwrap());
         assert_eq!(seen.ready(), Ready::Incomplete);
-        assert!(seen.state_text().starts_with("Instalação incompleta. Os registros"), "{}", seen.state_text());
+        assert!(seen.state_text().starts_with("Instalação incompleta. Um arquivo do motor foi trocado"), "{}", seen.state_text());
         let half = Install { textures: 10, textures_total: Some(57), ..Default::default() };
         assert!(half.state_text().contains("10 de 57"));
     }

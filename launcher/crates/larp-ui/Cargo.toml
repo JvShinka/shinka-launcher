@@ -1,5 +1,6 @@
 [package]
 name = "larp-ui"
+license = "GPL-3.0-or-later"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

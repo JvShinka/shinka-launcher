@@ -3,7 +3,7 @@
 //! folder with its own cache and its own copy of the saves, so the classic engine never notices it.
 use super::own;
 use anyhow::{Context, Result, ensure};
-use larp_launcher::{native_setup, store};
+use larp_launcher::{launch::Step, native_setup, store};
 use larp_settings::lmb_config::LmbConfig;
 use larp_settings_core::toml::{LmbDoc, LmbValue};
 use std::{
@@ -48,7 +48,9 @@ pub fn translate(cfg: &LmbConfig, doc: &LmbDoc) -> Lines {
     set("upscaler", g.upscaler.trim_end_matches("-rr").to_owned());
     // With Ray Reconstruction on, its own mode decides the size the classic engine draws at; the native one has a single mode for both.
     let rr = !matches!(g.rr_mode.as_str(), "off" | "default" | "");
-    set("upscaler_mode", if rr { &g.rr_mode } else { &g.upscaler_mode }.replace('-', " "));
+    // Ultra quality is not among the choices of Ray Reconstruction, so there the choice of DLSS itself stands.
+    let own = !rr || g.upscaler_mode == "ultra-quality";
+    set("upscaler_mode", if own { &g.upscaler_mode } else { &g.rr_mode }.replace('-', " "));
     if let Some((_, model)) = cfg.overrides.iter().find(|(k, _)| k.trim().eq_ignore_ascii_case("LARP_DLSS_RR_PRESET")) {
         let model = model.trim().to_ascii_lowercase();
         if matches!(model.as_str(), "d" | "e" | "f") {
@@ -187,10 +189,17 @@ pub fn command(root: &Path) -> Result<Command> {
 }
 
 /// Runs the game with the native engine and stays until it closes.
-pub fn run(root: &Path) -> Result<i32> {
+pub fn run(root: &Path, on_step: &dyn Fn(Step) -> Result<()>) -> Result<i32> {
     println!("Motor: render nativo");
-    let status = command(root)?.status().context("O render nativo não pôde ser aberto")?;
-    Ok(status.code().unwrap_or(-1))
+    use std::os::windows::process::CommandExt;
+    // The starter is a console program. Its words already go to the play log, so no black window.
+    const NO_WINDOW: u32 = 0x0800_0000;
+    let mut command = command(root)?;
+    on_step(Step::Checked)?;
+    on_step(Step::Opening)?;
+    let mut game = command.creation_flags(NO_WINDOW).spawn().context("O render nativo não pôde ser aberto")?;
+    let _ = on_step(Step::Opened);
+    Ok(game.wait()?.code().unwrap_or(-1))
 }
 
 #[cfg(test)]
@@ -206,7 +215,7 @@ mod tests {
     #[test]
     fn the_choices_of_shinka_reach_the_native_engine_in_its_words() {
         let got = said("[display]\nresolution = \"2560x1440\"\n[graphics]\nupscaler = \"dlss\"\nupscaler_mode = \"ultra-quality\"\nrr_mode = \"quality\"\nray_reconstruction = true\nrt_ultra = \"rr\"\nfg_backend = \"dlss_streamline\"\nfg_multiplier = \"2x\"\nlatency_mode = \"reflex_boost\"\ndepth_of_field = false\nsharpening = 0.2\nsoft_shadows = \"high\"\n");
-        for (key, value) in [("resolution", "2560x1440"), ("upscaler", "dlss"), ("upscaler_mode", "quality"), ("ray_reconstruction", "on"), ("beer_rr", "on"), ("depth_of_field", "off"), ("frame_rate", "60"), ("frame_generation", "2x"), ("reflex", "boost"), ("upscaler_sharpening", "0.2"), ("shadow_soft_shadows", "high")] {
+        for (key, value) in [("resolution", "2560x1440"), ("upscaler", "dlss"), ("upscaler_mode", "ultra quality"), ("ray_reconstruction", "on"), ("beer_rr", "on"), ("depth_of_field", "off"), ("frame_rate", "60"), ("frame_generation", "2x"), ("reflex", "boost"), ("upscaler_sharpening", "0.2"), ("shadow_soft_shadows", "high")] {
             assert_eq!(got.get(key).map(String::as_str), Some(value), "{key}: {got:#?}");
         }
         assert!(got.values().all(|v| v != "true" && v != "false" && v != "default"), "{got:#?}");

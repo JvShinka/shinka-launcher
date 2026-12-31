@@ -1,5 +1,6 @@
 [package]
 name="larp-settings"
+license = "GPL-3.0-or-later"
 edition="2024"
 version="0.1.0"
 

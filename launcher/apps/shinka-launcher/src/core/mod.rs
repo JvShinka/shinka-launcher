@@ -1,6 +1,6 @@
 //! Everything that is not presentation: settings model, services and safety rules.
-/// The version people see. Cargo's has a third number.
-pub const VERSION: &str = "1.4.5";
+/// The version people see. Written only in Cargo.toml.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub mod chipset;
 pub mod boost;
@@ -16,6 +16,7 @@ pub mod guard;
 pub mod health;
 pub mod install;
 pub mod launch;
+pub mod launching;
 pub mod machine;
 pub mod memory;
 pub mod native;
@@ -26,11 +27,17 @@ pub mod perf;
 pub mod play;
 pub mod ports;
 pub mod prefs;
+pub mod power;
 pub mod preflight;
 pub mod presets;
 pub mod settings;
+pub mod svpi;
 pub mod shaders;
 pub mod tech;
 pub mod text_pt;
 pub mod tools;
 pub mod update;
+#[cfg(test)]
+mod version_tests;
+#[cfg(test)]
+mod words_tests;

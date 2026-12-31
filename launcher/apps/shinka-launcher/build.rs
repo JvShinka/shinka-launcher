@@ -1,9 +1,10 @@
 //! Icon, manifest and version resource. Uses the Windows SDK `rc.exe`, as the original launcher does.
+//! The version is written only in Cargo.toml: `@DOTS@`, `@COMMAS@` and `@SHORT@` are filled from it.
 use std::{env, fs, path::PathBuf, process::Command};
 
 const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0" xmlns:asmv3="urn:schemas-microsoft-com:asm.v3">
-  <assemblyIdentity version="1.4.5.0" processorArchitecture="amd64" name="Shinka.Launcher" type="win32"/>
+  <assemblyIdentity version="@DOTS@" processorArchitecture="amd64" name="Shinka.Launcher" type="win32"/>
   <description>Shinka Launcher</description>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges>
     <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
@@ -18,8 +19,8 @@ const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?
 const RC: &str = r#"1 24 "shinka.manifest"
 1 ICON "shinka.ico"
 1 VERSIONINFO
-FILEVERSION 1,4,5,0
-PRODUCTVERSION 1,4,5,0
+FILEVERSION @COMMAS@
+PRODUCTVERSION @COMMAS@
 FILEFLAGSMASK 0x3f
 FILEFLAGS 0x0
 FILEOS 0x40004
@@ -32,12 +33,12 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "Shinka Launcher\0"
       VALUE "FileDescription", "Shinka Launcher\0"
-      VALUE "FileVersion", "1.4.5.0\0"
+      VALUE "FileVersion", "@DOTS@\0"
       VALUE "InternalName", "ShinkaLauncher\0"
       VALUE "LegalCopyright", "GPL-3.0. Based on LarpMoreBetter.\0"
       VALUE "OriginalFilename", "ShinkaLauncher.exe\0"
       VALUE "ProductName", "Shinka Launcher\0"
-      VALUE "ProductVersion", "1.4.5\0"
+      VALUE "ProductVersion", "@SHORT@\0"
     END
   END
   BLOCK "VarFileInfo"
@@ -101,6 +102,15 @@ fn ico() -> Vec<u8> {
     out
 }
 
+/// Puts the version of Cargo.toml in a template. Windows wants four numbers.
+fn versioned(template: &str) -> String {
+    let short = env::var("CARGO_PKG_VERSION").expect("CARGO_PKG_VERSION");
+    let numbers: Vec<u16> = short.split('.').map(|n| n.parse().expect("the version is three numbers")).collect();
+    assert_eq!(numbers.len(), 3, "the version is three numbers");
+    let four = format!("{short}.0");
+    template.replace("@DOTS@", &four).replace("@COMMAS@", &four.replace('.', ",")).replace("@SHORT@", &short)
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/ui/crystal.rs");
@@ -109,9 +119,9 @@ fn main() {
         return;
     }
     let out = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
-    fs::write(out.join("shinka.manifest"), MANIFEST).expect("manifest");
+    fs::write(out.join("shinka.manifest"), versioned(MANIFEST)).expect("manifest");
     fs::write(out.join("shinka.ico"), ico()).expect("icon");
-    fs::write(out.join("shinka.rc"), RC).expect("rc");
+    fs::write(out.join("shinka.rc"), versioned(RC)).expect("rc");
     let ok = Command::new("rc.exe")
         .current_dir(&out)
         .args(["/nologo", "/fo", "shinka.res", "shinka.rc"])
@@ -122,6 +132,8 @@ fn main() {
             "cargo:rustc-link-arg-bins={}",
             out.join("shinka.res").display()
         );
+    } else if env::var("PROFILE").as_deref() == Ok("release") {
+        panic!("rc.exe unavailable: a release needs the icon, the manifest and the version resource. Open a Visual Studio prompt");
     } else {
         println!(
             "cargo:warning=rc.exe unavailable: the executable has no icon or version resource"

@@ -1,7 +1,13 @@
 //! Runs the game through the shared launch service in a separate Shinka process,
 //! so closing the window never cuts the service that supervises the game.
-use super::{guard, native, prefs::{Prefs, state_dir}};
+use super::{
+    guard,
+    launching::{self, GAVE_UP, GaveUp},
+    native,
+    prefs::{Prefs, state_dir},
+};
 use anyhow::{Context, Result};
+use larp_launcher::launch::Step;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -17,6 +23,7 @@ pub fn log_path(state: &Path) -> PathBuf {
 /// Starts the supervisor process.
 pub fn start(state: &Path, root: &Path, hardware: &str) -> Result<Child> {
     fs::create_dir_all(state)?;
+    launching::clean(state);
     let log = fs::File::create(log_path(state)).context("Não foi possível criar o registro da partida")?;
     let mut cmd = Command::new(std::env::current_exe()?);
     cmd.arg("--play")
@@ -35,11 +42,20 @@ pub fn supervise(root: &Path) -> Result<i32> {
     let state = state_dir()?;
     let prefs = Prefs::load(&state);
     let _permit = guard::permit(root, prefs.writable(root))?;
-    if prefs.native && native::available(root) {
-        return native::run(root);
+    let on_step = |step: Step| launching::reached(&state, step);
+    let result = if prefs.native && native::available(root) {
+        native::run(root, &on_step)
+    } else {
+        let hardware = std::env::var(HARDWARE).ok();
+        larp_launcher::launch::play_with_steps(root, hardware.as_deref(), None, false, &on_step)
+    };
+    match result {
+        Err(e) if e.is::<GaveUp>() => {
+            println!("{e}");
+            Ok(GAVE_UP)
+        }
+        other => other,
     }
-    let hardware = std::env::var(HARDWARE).ok();
-    larp_launcher::launch::play_with_options(root, hardware.as_deref(), None, false)
 }
 
 /// The last useful line of the play log.

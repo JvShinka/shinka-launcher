@@ -50,12 +50,13 @@ pub enum Area {
     Direct3d,
     Memory,
     Storage,
+    Power,
     System,
     Programs,
 }
 
 impl Area {
-    pub const ALL: [Self; 7] = [Self::Cpu, Self::Gpu, Self::Direct3d, Self::Memory, Self::Storage, Self::System, Self::Programs];
+    pub const ALL: [Self; 8] = [Self::Power, Self::Cpu, Self::Gpu, Self::Direct3d, Self::Memory, Self::Storage, Self::System, Self::Programs];
     pub fn title(self) -> &'static str {
         match self {
             Self::Cpu => "Processador",
@@ -63,6 +64,7 @@ impl Area {
             Self::Direct3d => "Direct3D 12",
             Self::Memory => "Memória",
             Self::Storage => "Disco",
+            Self::Power => "Prontidão de desempenho",
             Self::System => "Windows, tela e som",
             Self::Programs => "Programas e bibliotecas",
         }
@@ -92,7 +94,8 @@ pub struct Report {
 
 impl Report {
     pub fn worst(&self) -> Verdict {
-        self.items.iter().map(|i| i.verdict).min().unwrap_or(Verdict::Unchecked)
+        // What nobody can read, like the temperature, does not hide what was read.
+        self.items.iter().map(|i| i.verdict).filter(|v| *v != Verdict::Unchecked).min().unwrap_or(Verdict::Unchecked)
     }
     pub fn blocks(&self) -> impl Iterator<Item = &Item> {
         self.items.iter().filter(|i| i.verdict == Verdict::Block)
@@ -158,9 +161,12 @@ pub struct Facts {
     pub commit_free_mib: u64,
     pub planned: Option<pagefile::Pagefile>,
     pub hw: Hardware,
+    pub power: super::power::Power,
     pub generation: bool,
     pub hdr: Option<bool>,
     pub sound_outputs: Option<u32>,
+    /// What the user told Windows about the game's card: 1 saves energy, 2 is the strongest.
+    pub preference: Option<u32>,
     /// Each program with the libraries it lacks, or why it could not be read.
     pub programs: Vec<(String, Result<Vec<String>, String>)>,
 }
@@ -181,8 +187,8 @@ fn build_needs(root: &Path) -> Option<Vec<String>> {
     serde_json::from_slice::<Built>(&fs::read(root.join(super::own::PACKAGE)).ok()?).ok()?.cpu
 }
 
-/// Only the ones that exist are looked at. The old names belong to folders prepared before 1.4.1.
-const PROGRAMS: [&str; 6] = ["ShinkaJogo.exe", "larp.exe", "ShinkaLauncher.exe", "tools/shinka_runtime.dll", "tools/shinka_h.dll", "tools/shinka-convert.exe"];
+/// Only the ones that exist are looked at. Packages came with both sets of names.
+const PROGRAMS: [&str; 10] = ["ShinkaJogo.exe", "larp.exe", "ShinkaLauncher.exe", "nativo/ShinkaNativo.exe", "tools/larp_runtime.dll", "tools/larp_hal.dll", "tools/larp-convert.exe", "tools/shinka_runtime.dll", "tools/shinka_h.dll", "tools/shinka-convert.exe"];
 
 pub fn gather(root: &Path, hw: Hardware, generation: bool, used: Option<String>, cancel: &AtomicBool, show: &dyn Fn(&'static str)) -> Result<Facts> {
     let step = |text| {
@@ -255,11 +261,35 @@ pub fn gather(root: &Path, hw: Hardware, generation: bool, used: Option<String>,
         commit_free_mib,
         planned: pagefile::planned_on_system_drive(),
         hw,
+        power: super::power::read(),
         generation,
         hdr: hdr(),
+        preference: preference(root),
         sound_outputs: Some(unsafe { windows::Win32::Media::Audio::waveOutGetNumDevs() }),
         programs,
     })
+}
+
+/// "Elementos gráficos" of Windows, for the programs of the game in this folder.
+fn preference(root: &Path) -> Option<u32> {
+    use windows::{
+        Win32::{Foundation::ERROR_SUCCESS, System::Registry::*},
+        core::{HSTRING, w},
+    };
+    ["ShinkaJogo.exe", "larp.exe", "nativo\\ShinkaNativo.exe"].iter().map(|n| root.join(n)).filter(|p| p.is_file()).find_map(|exe| {
+        let mut text = [0u16; 512];
+        let mut bytes = size_of_val(&text) as u32;
+        let read = unsafe { RegGetValueW(HKEY_CURRENT_USER, w!("Software\\Microsoft\\DirectX\\UserGpuPreferences"), &HSTRING::from(exe.as_os_str()), RRF_RT_REG_SZ, None, Some(text.as_mut_ptr().cast()), Some(&mut bytes)) };
+        if read != ERROR_SUCCESS {
+            return None;
+        }
+        chosen(&String::from_utf16_lossy(&text[..(bytes as usize / 2).min(text.len())]))
+    })
+}
+
+/// "GpuPreference=2;", among other things that Windows keeps in the same text.
+fn chosen(text: &str) -> Option<u32> {
+    text.split(';').find_map(|part| part.trim_matches(char::from(0)).trim().strip_prefix("GpuPreference=")?.parse().ok())
 }
 
 fn commit() -> (u64, u64) {
@@ -269,6 +299,16 @@ fn commit() -> (u64, u64) {
         Ok(()) => (m.ullTotalPageFile >> 20, m.ullAvailPageFile >> 20),
         Err(_) => (0, 0),
     }
+}
+
+/// The card the game takes, as Windows' counters call it.
+pub fn game_card() -> Option<u64> {
+    cards().first().map(|c| c.0)
+}
+
+/// What Windows lets one program use now on that card, and the RAM it may borrow. Never added together.
+pub fn game_memory() -> (Option<u64>, Option<u64>) {
+    cards().first().map_or((None, None), |(_, a)| (a.budget_mib, Some(a.shared_mib)))
 }
 
 /// Every real card, the one Windows prefers for games first. No serial number is read.
@@ -512,11 +552,6 @@ pub fn evaluate(f: &Facts) -> Vec<Item> {
         (Some(false), false) => put(System, "Agendamento da GPU por hardware", Optional, "Desligado".into(), "Só faz falta para a geração de quadros."),
         (None, _) => put(System, "Agendamento da GPU por hardware", Unchecked, "O Windows não informou".into(), ""),
     }
-    match f.hw.power_saver_active {
-        Some(true) => put(System, "Energia", Attention, "Modo de economia".into(), "Tira quadros. Use Equilibrado ou Alto desempenho."),
-        Some(false) => put(System, "Energia", Compatible, "Sem economia de energia".into(), ""),
-        None => put(System, "Energia", Unchecked, "O Windows não informou".into(), ""),
-    }
     match (&f.hw.resolution, f.hw.refresh) {
         (Some(r), Some(hz)) => put(System, "Tela", Compatible, format!("{} a {hz} Hz, HDR {}", r.replace('x', " × "), match f.hdr { Some(true) => "ligado", Some(false) => "desligado", None => "não informado" }), ""),
         _ => put(System, "Tela", Unchecked, "Resolução não informada".into(), ""),
@@ -538,6 +573,19 @@ pub fn evaluate(f: &Facts) -> Vec<Item> {
             Ok(l) => put(Programs, short, Block, format!("Faltam {}", l.join(", ")), "Sem elas o programa não abre. Veja a aba Componentes."),
             Err(e) => put(Programs, short, Unchecked, e.clone(), ""),
         }
+    }
+
+    for s in super::power::judge(&f.power) {
+        out.push(Item { area: Power, name: s.name.into(), verdict: s.verdict, found: s.found, note: s.note.into(), link: s.page.map(Into::into) });
+    }
+    // With two cards, what Windows was told to use for the game matters.
+    if f.adapters.len() > 1 {
+        let (verdict, found, note) = match f.preference {
+            Some(1) => (Attention, "Economia de energia", "O Windows foi configurado para abrir o jogo na placa econômica. Troque para Alto desempenho em Elementos gráficos."),
+            Some(2) => (Compatible, "Alto desempenho", ""),
+            _ => (Compatible, "O Windows decide; o jogo pede a placa mais forte", ""),
+        };
+        out.push(Item { area: Power, name: "Placa escolhida para o jogo".into(), verdict, found: found.into(), note: note.into(), link: (verdict == Attention).then(|| super::power::GRAPHICS_PAGE.into()) });
     }
 
     for item in &mut out {
@@ -578,12 +626,17 @@ pub fn card(f: &Facts) -> Option<super::tech::Card> {
 pub struct Cleaner(Vec<(String, &'static str)>);
 
 impl Cleaner {
-    pub fn new(root: &Path) -> Self {
+    /// `game` is the folder of the original game and `saves` where the saved games are, when known.
+    pub fn new(root: &Path, game: Option<&Path>, saves: Option<&Path>) -> Self {
         let var = |n: &str| std::env::var(n).unwrap_or_default();
+        let path = |p: Option<&Path>| p.map(|p| p.to_string_lossy().trim_start_matches(r"\\?\").to_owned()).unwrap_or_default();
         Self::with(vec![
-            (root.to_string_lossy().into_owned(), "<INSTALL>"),
+            (path(Some(root)), "<INSTALL>"),
+            (path(game), "<GAME>"),
+            (path(saves), "<SAVE>"),
+            (path(Some(&std::env::temp_dir())).trim_end_matches('\\').to_owned(), "<TEMP>"),
             (var("USERPROFILE"), "<USER>"),
-            (var("SystemRoot"), "<WINDOWS>"),
+            (var("SystemRoot"), "<SYSTEM>"),
             (var("COMPUTERNAME"), "<PC>"),
             (var("USERNAME"), "<USER>"),
         ])
@@ -608,8 +661,34 @@ impl Cleaner {
             next.push_str(&out[from..]);
             out = next;
         }
-        out
+        elsewhere(&out)
     }
+}
+
+/// Any folder that is still written in full, on any disk or in the network, becomes `<EXTERNAL>`. The
+/// name of the file stays: it is what helps to understand the report.
+fn elsewhere(text: &str) -> String {
+    let b = text.as_bytes();
+    let slash = |i: usize| matches!(b.get(i), Some(b'\\' | b'/'));
+    let (mut out, mut from, mut i) = (String::with_capacity(text.len()), 0, 0);
+    while i < b.len() {
+        let fresh = i == 0 || !(b[i - 1].is_ascii_alphanumeric() || slash(i - 1) || b[i - 1] == b'>');
+        let disk = fresh && b[i].is_ascii_alphabetic() && b.get(i + 1) == Some(&b':') && slash(i + 2);
+        let network = fresh && b[i] == b'\\' && b.get(i + 1) == Some(&b'\\') && b.get(i + 2).is_some_and(|c| c.is_ascii_alphanumeric());
+        if !(disk || network) {
+            i += 1;
+            continue;
+        }
+        // Until something that a Windows path cannot have, or the end of the line. A name already hidden
+        // in the middle of the path, as `<USER>`, does not end it.
+        let end = text[i + 2..].find(['"', '\'', ':', '|', '?', '*', '\n', '\r', ',', ';', ')']).map_or(text.len(), |n| i + 2 + n);
+        let folder = text[i..end].rfind(['\\', '/']).map_or(end, |n| i + n);
+        out.push_str(&text[from..i]);
+        out.push_str("<EXTERNAL>");
+        (from, i) = (folder.max(i + 2), end);
+    }
+    out.push_str(&text[from..]);
+    out
 }
 
 #[cfg(test)]
@@ -663,6 +742,7 @@ pub mod tests {
             ram_free_mib: 18_000,
             commit_mib: 50_000,
             commit_free_mib: 30_000,
+            power: crate::core::power::Power { plugged: Some(true), battery: Some(false), saver: Some(false), mode: Some(crate::core::power::Mode::Balanced), plan: Some(1), ..Default::default() },
             hw: Hardware { hags_enabled: Some(true), power_saver_active: Some(false), resolution: Some("2560x1440".into()), refresh: Some(180), ..Default::default() },
             hdr: Some(false),
             sound_outputs: Some(2),
@@ -687,7 +767,7 @@ pub mod tests {
             pc(gpu("Intel(R) Arc(TM) B580 Graphics", 0x8086, "32.0.101.7000"), 12_116),
         ] {
             let items = evaluate(&f);
-            for i in &items {
+            for i in items.iter().filter(|i| i.name != "Limite por temperatura") {
                 assert_eq!(i.verdict, Verdict::Compatible, "{}: {}", i.name, i.found);
             }
             for area in Area::ALL {
@@ -776,6 +856,11 @@ pub mod tests {
         let c = Cleaner::with(vec![(r"C:\Users\fulano\Jogos\Shinka".into(), "<INSTALL>"), (r"C:\Users\fulano".into(), "<USER>"), ("fulano".into(), "<USER>")]);
         let text = r"abriu c:\users\Fulano\jogos\shinka\larp.exe, C:/Users/fulano/x e C:\\Users\\fulano\\y, conta fulano, ação";
         assert_eq!(c.clean(text), r"abriu <INSTALL>\larp.exe, <USER>/x e <USER>\\y, conta <USER>, ação");
+        // Another disk and a folder of the network are hidden too, and addresses of the internet stay.
+        let text = "em D:\\Coisas do Fulano\\Jogo\\a.dll, \\\\casa\\fotos\\b.dll e https://github.com/NVIDIA/DLSS às 10:30";
+        assert_eq!(c.clean(text), "em <EXTERNAL>\\a.dll, <EXTERNAL>\\b.dll e https://github.com/NVIDIA/DLSS às 10:30");
+        let all = Cleaner::new(Path::new(r"E:\Shinka"), Some(Path::new(r"F:\Meu jogo")), Some(Path::new(r"G:\Salvos")));
+        assert_eq!(all.clean(r"E:\Shinka\x.exe; F:\Meu jogo\y.rpf; G:\Salvos\z"), r"<INSTALL>\x.exe; <GAME>\y.rpf; <SAVE>\z");
     }
 
     #[test]
@@ -797,5 +882,32 @@ pub mod tests {
         assert!(f.threads > 0 && f.commit_mib >= f.ram_mib);
         assert!(evaluate(&f).len() > 10);
         assert!(gather(d.path(), Hardware::default(), false, None, &AtomicBool::new(true), &|_| ()).is_err());
+    }
+}
+
+#[cfg(test)]
+mod choice_tests {
+    use super::*;
+
+    #[test]
+    fn the_choice_of_card_is_read_out_of_the_text_of_windows() {
+        for (text, wanted) in [("GpuPreference=2;", Some(2)), ("SwapEffectUpgradeEnable=1;GpuPreference=1;", Some(1)), ("GpuPreference=1;\0\0", Some(1)), ("AutoHDREnable=1;", None), ("", None), ("GpuPreference=x;", None)] {
+            assert_eq!(chosen(text), wanted, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_game_sent_to_the_weak_card_is_a_point_of_attention() {
+        let mut f = tests::rtx5070();
+        let name = "Placa escolhida para o jogo";
+        assert!(!evaluate(&f).iter().any(|i| i.name == name), "com uma placa só não há escolha");
+        f.adapters.push(f.adapters[0].clone());
+        for (choice, verdict) in [(None, Verdict::Compatible), (Some(2), Verdict::Compatible), (Some(1), Verdict::Attention)] {
+            f.preference = choice;
+            let items = evaluate(&f);
+            let item = items.iter().find(|i| i.name == name).unwrap();
+            assert_eq!(item.verdict, verdict);
+            assert_eq!(item.link.is_some(), verdict == Verdict::Attention);
+        }
     }
 }

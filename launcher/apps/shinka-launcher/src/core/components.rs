@@ -58,10 +58,12 @@ pub fn find(id: &str) -> Option<&'static Component> {
     CATALOG.components.iter().find(|c| c.id == id)
 }
 
-/// Pages the launcher may open in the browser: the makers' own, and Shinka's on GitHub.
-pub fn official(url: &str) -> bool {
-    url.starts_with("https://github.com/")
-        || url == VC_PAGE
+/// Pages the launcher may open in the browser: the makers' own, and the releases of the repository that
+/// publishes this copy of Shinka. Any other address is refused, even on GitHub.
+pub fn official(url: &str, repository: &str) -> bool {
+    let releases = format!("https://github.com/{repository}/releases");
+    let ours = super::update::valid(repository) && url.strip_prefix(&releases).is_some_and(|rest| rest.is_empty() || (rest.starts_with('/') && !rest.contains("..")));
+    ours || url == VC_PAGE
         || CATALOG.components.iter().any(|c| c.source == url)
         || [0x10de, 0x1002, 0x8086].iter().any(|v| super::preflight::driver_page(*v) == Some(url))
 }
@@ -392,6 +394,24 @@ mod tests {
         for bad in ["", "../x.dll", "a/../../x.dll", "C:/x.dll", "/x.dll", "x.dll:fluxo"] {
             assert!(!contained(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn only_known_pages_are_opened() {
+        use crate::core::update::HOME;
+        for c in &CATALOG.components {
+            assert!(official(&c.source, HOME), "{}", c.source);
+        }
+        for good in [VC_PAGE.to_owned(), format!("https://github.com/{HOME}/releases"), format!("https://github.com/{HOME}/releases/tag/v9.0.0")] {
+            assert!(official(&good, HOME), "{good}");
+        }
+        for bad in ["", "https://github.com/", "https://github.com/outro/projeto/releases", "http://github.com/NVIDIA/DLSS/releases", "file:///C:/Windows", "calc.exe", "https://example.com"] {
+            assert!(!official(bad, HOME), "{bad}");
+        }
+        for rest in ["releases-falso", "releases/../../outro", ""] {
+            assert!(!official(&format!("https://github.com/{HOME}/{rest}"), HOME), "{rest}");
+        }
+        assert!(!official("https://github.com//releases", ""));
     }
 
     #[test]

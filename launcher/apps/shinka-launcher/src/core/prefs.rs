@@ -113,8 +113,8 @@ pub struct Prefs {
     pub look: Look,
     #[serde(deserialize_with = "or_default")]
     pub opens: Opens,
-    /// Gets out of the way when the game starts.
-    pub hide_on_play: bool,
+    /// Stays on screen when the game starts, instead of going beside the clock.
+    pub keep_on_play: bool,
     /// Leaves the other programs' idle memory alone when the game starts.
     pub keep_memory: bool,
     /// Starts the game with the native engine, where the package has it.
@@ -126,6 +126,11 @@ pub struct Prefs {
     /// Suggestions the user dismissed, as `key=value`.
     #[serde(deserialize_with = "or_default")]
     pub ignored: Vec<String>,
+    /// Shinka Visual Performance: what it may suggest, and what it changed.
+    #[serde(deserialize_with = "or_default")]
+    pub visual: super::svpi::Mode,
+    #[serde(deserialize_with = "or_default")]
+    pub trial: Option<super::svpi::Trial>,
 }
 
 impl Prefs {

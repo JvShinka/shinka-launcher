@@ -1,5 +1,6 @@
 [package]
 name = "larp-ui-d3d12"
+license = "GPL-3.0-or-later"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

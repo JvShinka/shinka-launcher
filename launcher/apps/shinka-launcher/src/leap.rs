@@ -1,12 +1,13 @@
 //! "Iniciar" leaps to the whole screen and stays until the game's own window is there. The window is
 //! see-through, never takes the focus from the game, and a click sends it away.
 use crate::{
+    core::launching::{Phase, Watch},
     opening::{Glass, Place, desk},
     ui::{
         canvas::{Canvas, Motion, Pointer},
         icons,
         skin::{self, Look},
-        theme::{BODY, ON_COLOR, SOFT, TEXT},
+        theme::{BODY, MUTED, ON_COLOR, SMALL, SOFT, TEXT},
     },
     window::{Below, Chain},
 };
@@ -26,18 +27,13 @@ use std::{
     time::{Duration, Instant},
 };
 use windows::{
-    Win32::{
-        Foundation::*,
-        System::Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW},
-        UI::WindowsAndMessaging::*,
-    },
-    core::{BOOL, PWSTR},
+    Win32::{Foundation::*, UI::WindowsAndMessaging::*},
 };
 
 /// The leap itself, and leaving, in seconds.
 const RISE: f32 = 0.62;
 const LEAVE: f32 = 0.40;
-/// A game that is not there by then does not keep the screen covered.
+/// Without any news for this long, in seconds, it does not keep the screen covered.
 const PATIENCE: f32 = 12.0;
 
 #[derive(Default)]
@@ -52,12 +48,12 @@ pub struct Leap(Arc<Shared>);
 
 impl Leap {
     /// `from`: the button, in pixels of the monitor at `place`.
-    pub fn start(place: Place, from: Rect, look: Look) -> Self {
+    pub fn start(place: Place, from: Rect, look: Look, watch: Arc<Watch>) -> Self {
         let shared = Arc::new(Shared::default());
         let ours = shared.clone();
         let play = move || {
             // Without a graphics card of its own there is no leap, and the game opens the same.
-            let _ = play(&ours, place, from, &look);
+            let _ = play(&ours, place, from, &look, &watch);
             ours.covered.store(true, Relaxed);
             ours.ended.store(true, Relaxed);
         };
@@ -117,7 +113,7 @@ impl Player {
     }
 
     /// `t`: since the click. `gone`: how much of the leaving has passed, from 0 to 1.
-    fn draw(&mut self, t: f32, gone: f32, capture: bool) -> Result<Option<Image>> {
+    fn draw(&mut self, t: f32, gone: f32, phase: Phase, capture: bool) -> Result<Option<Image>> {
         skin::wear(&self.look);
         self.revision += 1;
         let s = self.place.scale;
@@ -126,14 +122,14 @@ impl Player {
         let (mut targets, pointer) = (Vec::new(), Pointer::default());
         let mut canvas = Canvas::new(&mut self.packet, &mut self.text, &mut targets, &mut self.motion, &pointer, s);
         let f = Rect::new(self.from.x / s, self.from.y / s, self.from.w / s, self.from.h / s);
-        canvas.floating(1.0 - ease(gone), 0.0, false, |c| scene(c, f, t));
+        canvas.floating(1.0 - ease(gone), 0.0, false, |c| scene(c, f, t, phase));
         self.packet.finish();
         self.packet.require_atlas(self.text.atlas());
         self.chain.paint(&self.packet, Some(self.text.atlas()), Below::Parts { fill: (&[], [0.0; 4]), copies: Vec::new() }, capture)
     }
 }
 
-fn scene(c: &mut Canvas, from: Rect, t: f32) {
+fn scene(c: &mut Canvas, from: Rect, t: f32, phase: Phase) {
     let k = ease(t / RISE);
     // First it swells a little, like something about to jump.
     let swell = 10.0 * (t / 0.16).clamp(0.0, 1.0) * (1.0 - k);
@@ -164,52 +160,31 @@ fn scene(c: &mut Canvas, from: Rect, t: f32) {
         let cap = 34.0;
         let wide = icons::wordmark(c, 0.0, -200.0, cap, TEXT.alpha(0.0), TEXT.alpha(0.0));
         icons::wordmark(c, (c.w - wide) * 0.5, y - 46.0, cap, TEXT.alpha(said), skin::accent().alpha(said));
-        c.center("Abrindo o jogo", Rect::new(0.0, y + 14.0, c.w, 24.0), BODY, SOFT.alpha(said));
+        c.center(&phase.text(), Rect::new(0.0, y + 14.0, c.w, 24.0), BODY, SOFT.alpha(said));
         let bar = Rect::new(c.w * 0.5 - 110.0, y + 56.0, 220.0, 3.0);
         c.fill(bar, skin::edge().alpha(0.6 * said), 1.5);
-        // A light that goes from end to end: there is no real progress to show.
-        let at = 0.5 - 0.5 * (t * 2.4).cos();
-        c.fill(Rect::new(bar.x + (bar.w - 60.0) * at, bar.y, 60.0, 3.0), skin::bright().alpha(said), 1.5);
-    }
-}
-
-/// Whether the game already has a window of its own on the screen.
-fn game_is_there() -> bool {
-    unsafe extern "system" fn each(hwnd: HWND, found: LPARAM) -> BOOL {
-        unsafe {
-            let mut r = RECT::default();
-            if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() || GetWindowRect(hwnd, &mut r).is_err() || r.right - r.left < 600 || r.bottom - r.top < 400 {
-                return true.into();
-            }
-            let mut pid = 0;
-            GetWindowThreadProcessId(hwnd, Some(&mut pid));
-            let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return true.into() };
-            let (mut name, mut n) = ([0u16; 1024], 1024);
-            let read = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(name.as_mut_ptr()), &mut n);
-            let _ = CloseHandle(process);
-            let name = String::from_utf16_lossy(&name[..n as usize]).to_lowercase();
-            if read.is_ok() && ["\\shinkajogo.exe", "\\shinkanativo.exe"].iter().any(|g| name.ends_with(g)) {
-                *(found.0 as *mut bool) = true;
-                return false.into();
-            }
+        if let Some(share) = phase.share() {
+            c.fill(Rect::new(bar.x, bar.y, (bar.w * share).max(3.0), 3.0), skin::bright().alpha(said), 1.5);
+        } else {
+            // A light that goes from end to end: there is no real progress to show.
+            let at = 0.5 - 0.5 * (t * 2.4).cos();
+            c.fill(Rect::new(bar.x + (bar.w - 60.0) * at, bar.y, 60.0, 3.0), skin::bright().alpha(said), 1.5);
         }
-        true.into()
+        let hint = if phase.can_stop() { "Clique para voltar ao Shinka, onde dá para cancelar" } else { "Clique para esconder esta tela. O jogo continua abrindo" };
+        c.center(hint, Rect::new(0.0, c.h - 64.0, c.w, 24.0), SMALL, MUTED.alpha(0.8 * said));
     }
-    let mut found = false;
-    let _ = unsafe { EnumWindows(Some(each), LPARAM(&raw mut found as isize)) };
-    found
 }
 
-fn play(shared: &Shared, place: Place, from: Rect, look: &Look) -> Result<()> {
+fn play(shared: &Shared, place: Place, from: Rect, look: &Look, watch: &Watch) -> Result<()> {
     let window = Glass::new(place)?;
     let mut player = Player::new(window.0, place, from, look)?;
-    let (mut start, mut looked, mut leaving) = (None::<Instant>, Instant::now(), None::<Instant>);
+    let (mut start, mut news, mut leaving) = (None::<Instant>, (watch.phase(), Instant::now()), None::<Instant>);
     let mut shown = false;
     loop {
         let mut msg = MSG::default();
         unsafe {
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
-                if matches!(msg.message, WM_LBUTTONDOWN | WM_RBUTTONDOWN) {
+                if matches!(msg.message, WM_LBUTTONDOWN | WM_RBUTTONDOWN) && !watch.just_began() {
                     shared.leave.store(true, Relaxed);
                 }
                 DispatchMessageW(&msg);
@@ -221,7 +196,11 @@ fn play(shared: &Shared, place: Place, from: Rect, look: &Look) -> Result<()> {
         if gone >= 1.0 {
             return Ok(());
         }
-        player.draw(t, gone, false)?;
+        let phase = watch.phase();
+        if phase != news.0 {
+            news = (phase, Instant::now());
+        }
+        player.draw(t, gone, phase, false)?;
         if !shown {
             shown = true;
             unsafe {
@@ -234,12 +213,8 @@ fn play(shared: &Shared, place: Place, from: Rect, look: &Look) -> Result<()> {
             std::thread::sleep(Duration::from_millis(12));
         }
         if leaving.is_none() {
-            let mut now = shared.leave.load(Relaxed) || t > PATIENCE;
-            if t > RISE + 0.5 && looked.elapsed() > Duration::from_millis(150) {
-                looked = Instant::now();
-                now |= game_is_there();
-            }
-            if now {
+            let over = phase == Phase::Running || phase.ended();
+            if shared.leave.load(Relaxed) || news.1.elapsed().as_secs_f32() > PATIENCE || (over && t > RISE) {
                 leaving = Some(Instant::now());
             }
         }
@@ -251,8 +226,24 @@ pub fn shots(out: &Path, look: &Look) -> Result<()> {
     let place = Place { x: 0, y: 0, w: 1360, h: 850, scale: 1.0 };
     let window = Glass::new(place)?;
     let mut player = Player::new(window.0, place, Rect::new(90.0, 520.0, 300.0, 56.0), look)?;
-    for (n, (t, gone)) in [(0.0, 0.0), (0.12, 0.0), (0.24, 0.0), (0.33, 0.0), (0.42, 0.0), (0.55, 0.0), (0.8, 0.0), (1.4, 0.0), (1.8, 0.5)].into_iter().enumerate() {
-        let mut image = player.draw(t, gone, true)?.context("quadro")?;
+    let made = Phase::CompilingShaders { done: 412, total: 1_280 };
+    for (n, (t, gone, phase)) in [
+        (0.0, 0.0, Phase::Validating),
+        (0.12, 0.0, Phase::Validating),
+        (0.24, 0.0, Phase::Validating),
+        (0.33, 0.0, Phase::Validating),
+        (0.42, 0.0, Phase::Validating),
+        (0.55, 0.0, Phase::Preparing),
+        (0.8, 0.0, Phase::Preparing),
+        (1.4, 0.0, Phase::Launching),
+        (1.6, 0.0, made),
+        (1.7, 0.0, Phase::WaitingForWindow),
+        (1.8, 0.5, Phase::Running),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut image = player.draw(t, gone, phase, true)?.context("quadro")?;
         desk(&mut image);
         larp_ui::soft::write_png(&image, &out.join(format!("iniciar-{n:02}.png")))?;
     }

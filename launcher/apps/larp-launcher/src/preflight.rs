@@ -97,15 +97,45 @@ pub fn is_nvidia_driver_outdated(driver: &str) -> bool {
     discover::parse_driver_version(driver).is_some_and(|v| v < MIN_NVIDIA_DRIVER)
 }
 
+/// The text with the strongest card asked for, or none when the user already chose one.
+fn with_gpu_preference(now: &str) -> Option<String> {
+    let parts: Vec<&str> = now.split(';').map(str::trim).filter(|p| !p.is_empty()).collect();
+    if parts.iter().any(|p| matches!(p.strip_prefix("GpuPreference="), Some(v) if v != "0")) {
+        return None;
+    }
+    let mut text: String = parts
+        .iter()
+        .filter(|p| !p.starts_with("GpuPreference="))
+        .map(|p| format!("{p};"))
+        .collect();
+    text.push_str("GpuPreference=2;");
+    Some(text)
+}
+
+#[test]
+fn a_card_chosen_in_windows_is_never_changed() {
+    assert_eq!(with_gpu_preference("").as_deref(), Some("GpuPreference=2;"));
+    assert_eq!(
+        with_gpu_preference("SwapEffectUpgradeEnable=1;GpuPreference=0;").as_deref(),
+        Some("SwapEffectUpgradeEnable=1;GpuPreference=2;")
+    );
+    assert_eq!(with_gpu_preference("GpuPreference=1;"), None);
+    assert_eq!(with_gpu_preference("AutoHDREnable=1;GpuPreference=2;"), None);
+}
+
 /// Write `HKCU\Software\Microsoft\DirectX\UserGpuPreferences` (`GpuPreference=2;`)
 /// for `larp.exe`, `larp-znver5.exe`, and `larp-alderlake.exe` so hybrid laptops
-/// always select the high-performance dGPU.
+/// select the high-performance dGPU. A choice the user already made in Windows stays, and so does
+/// everything else Windows keeps in the same text.
 pub fn ensure_gpu_preference(exe_paths: &[PathBuf]) -> Result<usize> {
     #[cfg(windows)]
     {
         use std::os::windows::ffi::OsStrExt;
         use windows::{
-            Win32::System::Registry::*,
+            Win32::{
+                Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS},
+                System::Registry::*,
+            },
             core::{HSTRING, w},
         };
         let mut hkey = HKEY::default();
@@ -116,7 +146,7 @@ pub fn ensure_gpu_preference(exe_paths: &[PathBuf]) -> Result<usize> {
                 Some(0),
                 None,
                 REG_OPTION_NON_VOLATILE,
-                KEY_SET_VALUE,
+                KEY_SET_VALUE | KEY_QUERY_VALUE,
                 None,
                 &mut hkey,
                 None,
@@ -125,9 +155,6 @@ pub fn ensure_gpu_preference(exe_paths: &[PathBuf]) -> Result<usize> {
         if status.is_err() {
             return Ok(0);
         }
-        let val_w: Vec<u16> = "GpuPreference=2;\0".encode_utf16().collect();
-        let val_bytes =
-            unsafe { std::slice::from_raw_parts(val_w.as_ptr().cast::<u8>(), val_w.len() * 2) };
         let mut written = 0usize;
         for exe in exe_paths {
             if !exe.is_absolute() {
@@ -135,6 +162,31 @@ pub fn ensure_gpu_preference(exe_paths: &[PathBuf]) -> Result<usize> {
             }
             let name_w: Vec<u16> = exe.as_os_str().encode_wide().chain(Some(0)).collect();
             let name = HSTRING::from_wide(&name_w[..name_w.len() - 1]);
+            let mut now = [0u16; 1024];
+            let mut bytes = size_of_val(&now) as u32;
+            let read = unsafe {
+                RegGetValueW(
+                    hkey,
+                    None,
+                    &name,
+                    RRF_RT_REG_SZ,
+                    None,
+                    Some(now.as_mut_ptr().cast()),
+                    Some(&mut bytes),
+                )
+            };
+            let kept = match read {
+                ERROR_SUCCESS => String::from_utf16_lossy(&now[..(bytes as usize / 2).min(now.len())]),
+                ERROR_FILE_NOT_FOUND => String::new(),
+                // Something is there and could not be read: it is not written over.
+                _ => continue,
+            };
+            let Some(text) = with_gpu_preference(kept.trim_end_matches(char::from(0))) else {
+                continue;
+            };
+            let val_w: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
+            let val_bytes =
+                unsafe { std::slice::from_raw_parts(val_w.as_ptr().cast::<u8>(), val_w.len() * 2) };
             let r = unsafe { RegSetValueExW(hkey, &name, Some(0), REG_SZ, Some(val_bytes)) };
             if r.is_ok() {
                 written += 1;
@@ -1218,7 +1270,8 @@ mod tests {
             report
                 .checks
                 .iter()
-                .any(|c| c.id == "system.pagefile" && c.severity == HealthSeverity::Warning)
+                // A tip where this computer already has a larger pagefile written for the next start.
+                .any(|c| c.id == "system.pagefile" && c.severity != HealthSeverity::Ok)
         );
         assert!(
             report

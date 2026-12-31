@@ -54,7 +54,7 @@ cargo build --locked --release --target x86_64-pc-windows-msvc -p larp-launcher
 
 ## Third-party notices
 
-See [`LICENSE`](LICENSE) for the `GPL-3.0-or-later` license text and [`packaging/frontier-launcher/THIRD-PARTY.txt`](packaging/frontier-launcher/THIRD-PARTY.txt) for unmodified redistributable runtime libraries, statically linked open-source libraries (`libdeflate` 1.27 under `MIT`, `libopus` 1.5.2 under `BSD-3-Clause`) and `RenoDX` (`MIT`, Carlos Lopez / `clshortfuse` and contributors).
+See [`LICENSE`](LICENSE) for the `GPL-3.0-or-later` license text and [`THIRD-PARTY.txt`](THIRD-PARTY.txt) for unmodified redistributable runtime libraries, statically linked open-source libraries (`libdeflate` 1.27 under `MIT`, `libopus` 1.5.2 under `BSD-3-Clause`) and `RenoDX` (`MIT`, Carlos Lopez / `clshortfuse` and contributors).
 
 ## Shinka: ideas from other GPL-3.0-or-later ports
 

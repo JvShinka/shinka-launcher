@@ -50,7 +50,7 @@ pub fn draw(app: &App, c: &mut Canvas, a: Rect) -> f32 {
         Choice::new("Tamanho da interface", "Aumenta letras e botões. Em janelas pequenas, cresce só até caber.", &[Size::Small, Size::Normal, Size::Large, Size::Huge], look.size, Size::title, Style::Size),
         Choice::new("Velocidade das animações", if still { "Sem efeito enquanto Reduzir animações estiver ligado." } else { "O ritmo com que listas e janelas abrem." }, &[Pace::Slow, Pace::Normal, Pace::Fast], look.pace, Pace::title, Style::Pace),
     ]);
-    y += switch(c, a, y, "Reduzir animações", "Desliga os movimentos do Shinka. O jogo tem a própria opção em Overlay.", still, 12, Act::ReduceMotion) + 22.0;
+    y += switch(c, a, y, "Reduzir animações", "Desliga os movimentos do Shinka. O jogo tem a própria opção em Painel no jogo.", still, 12, Act::ReduceMotion) + 22.0;
 
     y += heading(c, a, y, "Animação ao abrir");
     y += opening(app, c, a, y) + 22.0;
@@ -62,7 +62,7 @@ pub fn draw(app: &App, c: &mut Canvas, a: Rect) -> f32 {
     y += heading(c, a, y, "Comportamento");
     let opens = Choice { name: "Página ao abrir", about: "Onde o Shinka começa.", items: Opens::ALL.iter().map(|o| (o.title(), *o == app.prefs.opens, Act::Opens(*o))).collect() };
     y += rows(c, a, y, &[opens]);
-    y += switch(c, a, y, "Minimizar ao iniciar o jogo", "O Shinka sai da frente assim que você clica em Iniciar.", app.prefs.hide_on_play, 15, Act::HideOnPlay);
+    y += switch(c, a, y, "Ir para perto do relógio ao iniciar o jogo", "O Shinka vira um ícone ao lado do relógio. Um clique traz de volta.", !app.prefs.keep_on_play, 15, Act::HideOnPlay);
     y += switch(c, a, y, "Liberar memória ao iniciar o jogo", "Pede de volta a memória parada dos outros programas. O jogo não é tocado.", !app.prefs.keep_memory, 18, Act::MemoryOnPlay);
     y += switch(c, a, y, "Mostrar ajustes sugeridos", "O aviso da tela inicial com recomendações para este PC.", !app.prefs.quiet, 16, Act::Quiet);
     y + 6.0 - a.y

@@ -1762,6 +1762,25 @@ pub fn play_with_options(
     profile: Option<&str>,
     force_v3: bool,
 ) -> Result<i32> {
+    play_with_steps(root, facts, profile, force_v3, &|_| Ok(()))
+}
+
+/// Points of a launch that its caller can show. An error at one of the first two stops the launch
+/// before the game's process exists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    Checked,
+    Opening,
+    Opened,
+}
+
+pub fn play_with_steps(
+    root: &Path,
+    facts: Option<&str>,
+    profile: Option<&str>,
+    force_v3: bool,
+    on_step: &dyn Fn(Step) -> Result<()>,
+) -> Result<i32> {
     let _textures = if discover::launch_target(root) == LaunchTarget::NativeDirect {
         Some(
             native_setup::texture_bake_lock(&resolved_root(root)?)
@@ -1803,6 +1822,7 @@ pub fn play_with_options(
         _mutex,
     } = plan;
     let root = base.as_path();
+    on_step(Step::Checked)?;
     let _slot = claim_cache_slot(root, slot)?;
     if !use_v07 && r.legacy {
         seed_settings(root, &title_id, &r.version, &game, &vars, screen.as_deref())?;
@@ -1890,8 +1910,13 @@ pub fn play_with_options(
         LaunchTarget::NativeDirect => r.exe.parent().context("game folder")?,
         LaunchTarget::Hosted => root,
     };
-    let mut child = match spawn(working_dir, &r.exe, &argv, &vars, &env, files) {
-        Ok(child) => child,
+    let opened = on_step(Step::Opening)
+        .and_then(|()| spawn(working_dir, &r.exe, &argv, &vars, &env, files));
+    let mut child = match opened {
+        Ok(child) => {
+            let _ = on_step(Step::Opened);
+            child
+        }
         Err(e) => {
             session["pending"] = false.into();
             session["spawn_failed"] = true.into();
@@ -1984,7 +2009,24 @@ mod win {
         Win32::{Foundation::*, System::Threading::*},
         core::{HSTRING, PWSTR, w},
     };
+    /// The tests of this file start games side by side in one process, so there they take turns.
+    #[cfg(test)]
     pub fn mutex() -> Result<OwnedHandle> {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        loop {
+            match take_mutex() {
+                Err(_) if std::time::Instant::now() < end => {
+                    std::thread::sleep(std::time::Duration::from_millis(20))
+                }
+                done => return done,
+            }
+        }
+    }
+    #[cfg(not(test))]
+    pub fn mutex() -> Result<OwnedHandle> {
+        take_mutex()
+    }
+    fn take_mutex() -> Result<OwnedHandle> {
         unsafe {
             let m = CreateMutexW(None, false, w!("Local\\larp-start"))?;
             let last = GetLastError();

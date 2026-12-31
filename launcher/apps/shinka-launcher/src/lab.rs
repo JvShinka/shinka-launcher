@@ -7,6 +7,8 @@ use crate::core::{
     fetch,
     perf::{self, Finding, Match, Sampler, Summary},
     preflight::{self, Report, Verdict},
+    presets::Preset,
+    svpi::{self, Changed, Mode, Trial},
     tech::{self, Asked, Tech},
 };
 
@@ -17,16 +19,18 @@ pub enum Tab {
     Tech,
     Components,
     Speed,
+    Visual,
 }
 
 impl Tab {
-    pub const ALL: [Self; 4] = [Self::Pc, Self::Tech, Self::Components, Self::Speed];
+    pub const ALL: [Self; 5] = [Self::Pc, Self::Tech, Self::Components, Self::Speed, Self::Visual];
     pub fn title(self) -> &'static str {
         match self {
             Self::Pc => "Este PC",
             Self::Tech => "Tecnologias",
             Self::Components => "Componentes",
             Self::Speed => "Desempenho",
+            Self::Visual => "SVPI",
         }
     }
 }
@@ -51,6 +55,11 @@ pub enum LabAct {
     Export,
     PlayAnyway,
     PrepareAnyway,
+    /// Shinka Visual Performance.
+    Mode(Mode),
+    Tick(usize),
+    Improve,
+    Undone,
 }
 
 #[derive(Default)]
@@ -71,6 +80,10 @@ pub struct Lab {
     pub exported: Option<PathBuf>,
     /// The download in progress, for the page.
     pub fetch: Option<Arc<super::first::Fetching>>,
+    /// What Shinka Visual Performance would change now.
+    pub visual: Vec<optimizer::Proposal>,
+    /// The state before a write that may still fail.
+    pub(super) trial_before: Option<Trial>,
     cancel: Arc<AtomicBool>,
     step: Arc<Mutex<&'static str>>,
     sampler: Option<Sampler>,
@@ -214,6 +227,7 @@ impl App {
     }
 
     pub(super) fn enter_lab(&mut self) {
+        self.look_again();
         if self.lab.files.is_empty() && self.lab.error.is_none() {
             self.check_pc(true);
         }
@@ -232,6 +246,102 @@ impl App {
             act: Act::Lab(act),
         });
         false
+    }
+
+    /// Works out the suggestions again: another match, another mode or other settings.
+    pub(super) fn look_again(&mut self) {
+        self.lab.visual = match (&self.settings, &self.machine) {
+            (Some(s), Some(pc)) => svpi::plan(self.prefs.visual, s.doc(), pc, &self.visual_limits(), self.lab.matches.last()),
+            _ => Vec::new(),
+        };
+    }
+
+    pub fn visual_limits(&self) -> Vec<perf::Limit> {
+        svpi::limits(&self.lab.findings)
+    }
+
+    /// Card and driver, and the screen: what makes two matches comparable.
+    fn conditions(&self) -> (String, String) {
+        let hw = self.machine.as_ref().map(|m| &m.hw);
+        let text = |v: Option<&String>| v.cloned().unwrap_or_default();
+        (format!("{} | {}", text(hw.and_then(|h| h.gpu.as_ref())), text(hw.and_then(|h| h.driver_version.as_ref()))), text(hw.and_then(|h| h.resolution.as_ref())))
+    }
+
+    /// What was applied to this installation and is still there.
+    pub fn trial(&self) -> Option<&Trial> {
+        let root = self.root.as_ref()?;
+        self.prefs.trial.as_ref().filter(|t| prefs::same(&t.root, root) && !t.standing(|row| self.value(row)).is_empty())
+    }
+
+    pub fn visual_effect(&self) -> Option<svpi::Effect> {
+        let (pc, screen) = self.conditions();
+        Some(svpi::effect(self.trial()?, &self.lab.matches, &pc, &screen))
+    }
+
+    /// Whether the settings can be written now. Says why when they cannot.
+    fn may_write(&mut self) -> bool {
+        let blocks = self.blocks();
+        if !blocks.is_empty() {
+            self.dialog = Some(Dialog::Blocked(blocks));
+            return false;
+        }
+        if self.writing() {
+            self.say(Tone::Info, "Espere a gravação atual terminar.");
+            return false;
+        }
+        if self.settings.as_ref().is_none_or(Settings::dirty) {
+            self.say(Tone::Bad, "Salve ou descarte as mudanças pendentes antes.");
+            return false;
+        }
+        true
+    }
+
+    fn improve(&mut self) {
+        let chosen: Vec<_> = self.lab.visual.iter().filter(|p| p.selected).cloned().collect();
+        if chosen.is_empty() || !self.may_write() {
+            return;
+        }
+        let (Some(root), preset) = (self.root.clone(), index("profile").map(|i| self.value(i)).unwrap_or_default()) else { return };
+        let Some(s) = &mut self.settings else { return };
+        for p in &chosen {
+            if !s.set(p.row, &p.to) {
+                s.discard();
+                self.say(Tone::Bad, format!("{} não aceitou o valor proposto. Nada mudou.", ROWS[p.row].label));
+                return;
+            }
+        }
+        let (pc, screen) = self.conditions();
+        let changes = chosen.iter().map(|p| Changed { key: ROWS[p.row].key().into(), from: p.from.clone(), to: p.to.clone() }).collect();
+        let trial = Trial { root: root.clone(), at: perf::now() as u64, mode: self.prefs.visual, pc, screen, preset, changes };
+        // Written down before the settings: if Shinka closes in the middle, it still knows what to undo.
+        self.lab.trial_before = self.prefs.trial.take();
+        self.prefs.trial = Some(match &self.lab.trial_before {
+            Some(old) if prefs::same(&old.root, &root) => trial.join(old),
+            _ => trial,
+        });
+        self.store_prefs();
+        self.save(format!("Shinka: SVPI, modo {}", self.prefs.visual.title()), Purpose::Visual(chosen.len()));
+    }
+
+    fn take_back(&mut self) {
+        let Some(trial) = self.trial().cloned() else { return };
+        if !self.may_write() {
+            return;
+        }
+        let standing: Vec<(usize, String)> = trial.standing(|row| self.value(row)).into_iter().map(|(row, c)| (row, c.from.clone())).collect();
+        let Some(s) = &mut self.settings else { return };
+        for (row, from) in &standing {
+            if !s.set(*row, from) {
+                s.discard();
+                self.say(Tone::Bad, format!("{} não aceitou o valor anterior. Use as cópias em Jogos Salvos.", ROWS[*row].label));
+                return;
+            }
+        }
+        // The name of the preset comes back only when everything in it did.
+        if let Some(p) = Preset::from_id(&trial.preset).filter(|p| p.matches(s.doc())) {
+            s.name(p);
+        }
+        self.save("Shinka: SVPI desfeito".into(), Purpose::VisualUndone(standing.len()));
     }
 
     pub(super) fn match_began(&mut self) {
@@ -262,6 +372,7 @@ impl App {
                 if self.lab.last.as_ref().is_none_or(|m| m.first != c.speed.last.first) {
                     self.lab.speed(c.speed);
                 }
+                self.look_again();
             }
             LabDone::Checked(Err(e)) => {
                 if self.lab.stopping() {
@@ -272,6 +383,7 @@ impl App {
             }
             LabDone::Speed(s) => {
                 self.lab.speed(*s);
+                self.look_again();
                 self.lab.techs.clear();
                 self.lab.files.clear();
                 if self.page == Page::Lab {
@@ -386,9 +498,22 @@ impl App {
             LabAct::Export => {
                 let root = self.root.clone()?;
                 let d = Dossier { report: self.lab.report.as_ref(), techs: &self.lab.techs, files: &self.lab.files, findings: &self.lab.findings, matches: &self.lab.matches };
-                let done = dossier::write(&self.state, &root, &d);
+                let game = larp_launcher::native_setup::recorded_source(&root);
+                let done = dossier::write(&self.state, &root, game.as_deref(), &d);
                 self.lab_done(LabDone::Exported(done));
             }
+            LabAct::Mode(mode) => {
+                self.prefs.visual = mode;
+                self.store_prefs();
+                self.look_again();
+            }
+            LabAct::Tick(i) => {
+                if let Some(p) = self.lab.visual.get_mut(i) {
+                    p.selected = !p.selected;
+                }
+            }
+            LabAct::Improve => self.improve(),
+            LabAct::Undone => self.take_back(),
             LabAct::PlayAnyway => {
                 self.dialog = None;
                 return self.start_match(true);

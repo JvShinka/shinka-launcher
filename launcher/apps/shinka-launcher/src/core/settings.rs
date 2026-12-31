@@ -54,14 +54,14 @@ fn stamp(root: &Path) -> Result<Option<String>> {
     match fs::read(root.join("lmb.toml")) {
         Ok(bytes) => Ok(Some(larp_settings::digest(&bytes))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e).context("Não foi possível ler lmb.toml"),
+        Err(e) => Err(e).context("Não foi possível ler o arquivo de configurações (lmb.toml)"),
     }
 }
 
 impl Settings {
     pub fn load(root: &Path) -> Result<Self> {
         let disk = stamp(root)?;
-        let cfg = store::load_lmb(root).context("lmb.toml não pôde ser lido")?;
+        let cfg = store::load_lmb(root).context("O arquivo de configurações (lmb.toml) não pôde ser lido")?;
         let doc = cfg.document();
         let preset = presets::active(&doc);
         Ok(Self {
@@ -204,7 +204,7 @@ impl Settings {
         let id = store::save_lmb_checked(&root, &self.cfg, summary, None, || {
             ensure!(
                 stamp(&root)? == expected,
-                "lmb.toml mudou fora do Shinka. Recarregue as configurações antes de salvar."
+                "O arquivo de configurações mudou fora do Shinka. Recarregue as configurações antes de salvar."
             );
             Ok(())
         })?;

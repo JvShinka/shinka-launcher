@@ -71,11 +71,11 @@ pub fn markdown(d: &Dossier) -> String {
     o
 }
 
-pub fn write(state: &Path, root: &Path, d: &Dossier) -> Result<PathBuf> {
+pub fn write(state: &Path, root: &Path, game: Option<&Path>, d: &Dossier) -> Result<PathBuf> {
     let folder = state.join("relatorios");
     fs::create_dir_all(&folder)?;
     let path = folder.join(format!("diagnostico-{}.md", super::perf::now() as u64));
-    fs::write(&path, Cleaner::new(root).clean(&markdown(d)))?;
+    fs::write(&path, Cleaner::new(root, game, Some(&root.join("data"))).clean(&markdown(d)))?;
     Ok(path)
 }
 
@@ -96,7 +96,7 @@ mod tests {
         };
         let files: Vec<Seen> = CATALOG.components.iter().map(|c| Seen { id: &c.id, files: vec![FileState::Intact] }).collect();
         let m = Summary { fps: 33.0, began: "ontem".into(), ..Default::default() };
-        let path = write(d.path(), &root, &Dossier { report: Some(&report), techs: &[], files: &files, findings: &[], matches: &[m] }).unwrap();
+        let path = write(d.path(), &root, None, &Dossier { report: Some(&report), techs: &[], files: &files, findings: &[], matches: &[m] }).unwrap();
         let text = fs::read_to_string(path).unwrap();
         for part in ["Verificação do PC", "Componentes", "Partidas guardadas", "DLSS Super Resolution", "33.0"] {
             assert!(text.contains(part), "{part}");

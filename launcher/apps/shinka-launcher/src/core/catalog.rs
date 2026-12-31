@@ -68,7 +68,7 @@ impl Section {
             Self::Graphics => "Gráficos",
             Self::Display => "Tela",
             Self::Controls => "Controles",
-            Self::Overlay => "Overlay",
+            Self::Overlay => "Painel no jogo",
             Self::Experimental => "Experimental",
             Self::Launch => "Inicialização",
         }
@@ -79,7 +79,7 @@ impl Section {
             Self::Graphics => "Graphics, Raw Engine Tweaks",
             Self::Display => "Display",
             Self::Controls => "Controls",
-            Self::Overlay => "Overlay",
+            Self::Overlay => "Painel no jogo",
             Self::Experimental => "Experimental",
             Self::Launch => "Launch",
         }
@@ -89,8 +89,8 @@ impl Section {
             Self::Graphics => "Upscaling, ray tracing, texturas e efeitos.",
             Self::Display => "Resolução, ritmo de quadros e HDR.",
             Self::Controls => "Teclado, mouse, câmera e DualSense.",
-            Self::Overlay => "HUD de desempenho, menu F10 e avisos dentro do jogo.",
-            Self::Experimental => "Recursos em teste. Mude um por vez.",
+            Self::Overlay => "Painel de desempenho, menu F10 e avisos dentro do jogo.",
+            Self::Experimental => "Opções em teste. Ligue uma de cada vez; valem na próxima vez que o jogo abrir.",
             Self::Launch => "O que acontece antes de o jogo abrir.",
         }
     }

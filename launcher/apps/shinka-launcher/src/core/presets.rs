@@ -156,7 +156,7 @@ impl Preset {
     }
     pub fn title(self) -> &'static str {
         match self {
-            Self::HighEnd => "High-End PC",
+            Self::HighEnd => "PC de ponta",
             Self::Ps5Pro => "PS5 Pro",
             Self::SeriesX => "Series X",
             Self::SeriesS => "Series S",
@@ -303,7 +303,7 @@ mod tests {
     fn the_list_goes_from_the_best_image_to_the_most_frames() {
         let row = &ROWS[index("profile").unwrap()];
         let shown: Vec<String> = row.choices().iter().map(|c| row.show(c)).collect();
-        assert_eq!(shown, ["High-End PC", "PS5 Pro", "Series X", "Series S", "Desempenho", "PC básico"]);
+        assert_eq!(shown, ["PC de ponta", "PS5 Pro", "Series X", "Series S", "Desempenho", "PC básico"]);
         // DLSS draws less and less of the picture.
         let scale = index("upscaler_mode").map(|i| ROWS[i].choices()).unwrap();
         let place = |p| scale.iter().position(|m| *m == get(&applied(p), "upscaler_mode")).unwrap();

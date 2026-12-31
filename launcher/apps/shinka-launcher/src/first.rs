@@ -26,6 +26,8 @@ impl Stage {
 pub enum FirstAct {
     To(Stage),
     PickSaves,
+    /// Looks for saved games in the disks of this PC. Never done without this answer.
+    FindSaves,
     UseSaves(PathBuf),
     Saves(Option<Found>),
     Preset(Preset),
@@ -67,7 +69,7 @@ pub struct First {
     pub stage: Stage,
     /// None while the folder is being read.
     pub game: Option<Result<Game, String>>,
-    /// None while the disks are being looked at.
+    /// None until the person asks for a search, and while it runs.
     pub found: Option<Vec<Found>>,
     pub saves: Option<Found>,
     pub saves_error: Option<String>,
@@ -108,17 +110,6 @@ pub(super) enum FirstDone {
     Fetched(Result<usize>),
 }
 
-/// The heaviest preset a card of this size usually runs well.
-pub fn suits(vram_mib: Option<usize>) -> Preset {
-    match vram_mib.unwrap_or(0) {
-        15_000.. => Preset::Ps5Pro,
-        11_000.. => Preset::SeriesX,
-        9_000.. => Preset::SeriesS,
-        6_000.. => Preset::Performance,
-        _ => Preset::Basic,
-    }
-}
-
 fn read_game(dir: &Path, own: &Path) -> Result<Game, String> {
     let title = larp_launcher::native_setup::inspect_source(dir)
         .map_err(|e| format!("O jogo não foi reconhecido nesta pasta. Escolha a que tem o executável e os arquivos .rpf. Detalhe: {e:#}"))?;
@@ -155,8 +146,8 @@ fn troubles(root: &Path, missing: &[String], pc: &Machine, waker: &Waker) -> Vec
                 out.push(Trouble { detail: format!("{}. {}", i.found.trim_end_matches('.'), i.note), name: i.name, id: None, page: i.link, needed: false });
             }
         }
-        // Not knowing is not a reason to stop.
-        Err(e) => eprintln!("{e:#}"),
+        // Not knowing is not a reason to stop, but it is said.
+        Err(e) => out.push(Trouble { name: "Verificação do PC".into(), detail: format!("Não foi possível terminar. Dá para continuar. Detalhe: {e:#}"), id: None, page: None, needed: false }),
     }
     out
 }
@@ -186,7 +177,7 @@ impl App {
         if let (Some(f), Some(pc)) = (&mut self.first, &self.machine)
             && !f.picked
         {
-            f.preset = suits(pc.hw.dedicated_mib);
+            f.preset = optimizer::suits(pc).preset;
         }
     }
 
@@ -195,15 +186,22 @@ impl App {
         let (Some(own), Some(source)) = (self.own.as_ref().map(|o| o.root.clone()), self.game_source()) else { return };
         let Some(f) = &mut self.first else { return };
         f.game = None;
-        f.found = None;
         // An earlier look at another folder no longer matters.
-        self.running.retain(|n| *n != "first-game" && *n != "first-saves");
-        let (dir, at) = (source.clone(), own.clone());
+        self.running.retain(|n| *n != "first-game");
+        let (dir, at) = (source, own);
         self.spawn("first-game", move || {
             let game = read_game(&dir, &at);
             Done::First(FirstDone::Game(dir, game))
         });
-        self.spawn("first-saves", move || Done::First(FirstDone::Found(ports::search(&own, Some(&source)))));
+    }
+
+    fn first_find_saves(&mut self) {
+        let Some(own) = self.own.as_ref().map(|o| o.root.clone()) else { return };
+        let source = self.game_source();
+        if let Some(f) = &mut self.first {
+            f.found = None;
+        }
+        self.spawn("first-saves", move || Done::First(FirstDone::Found(ports::search(&own, source.as_deref()))));
     }
 
     fn first_check_parts(&mut self) {
@@ -222,6 +220,7 @@ impl App {
 
     pub(super) fn first_act(&mut self, act: FirstAct) -> Option<Effect> {
         let ready = self.first_ready();
+        let searching = self.busy("first-saves");
         let f = self.first.as_mut()?;
         match act {
             FirstAct::To(Stage::Making) => {}
@@ -233,6 +232,8 @@ impl App {
             }
             FirstAct::To(_) => {}
             FirstAct::PickSaves => return Some(Effect::PickSaves),
+            FirstAct::FindSaves if searching => {}
+            FirstAct::FindSaves => self.first_find_saves(),
             FirstAct::UseSaves(path) => {
                 f.saves_error = None;
                 self.spawn("first-folder", move || Done::First(FirstDone::Saves(ports::recognise(&path))));
@@ -341,9 +342,8 @@ impl App {
 
     pub(super) fn parts_done(&mut self, done: LabDone) {
         if self.first.is_some() {
-            match done {
-                LabDone::Repaired(r) => self.first_done(FirstDone::Fetched(r)),
-                _ => {}
+            if let LabDone::Repaired(r) = done {
+                self.first_done(FirstDone::Fetched(r));
             }
         } else {
             self.lab_done(done);

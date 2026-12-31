@@ -8,8 +8,8 @@ use super::{
     widgets::{Look, Tint, badge, button, button_width, card, disabled, icon_button, link, meter},
 };
 use crate::{
-    app::{Act, App, first::{First, FirstAct, Stage, suits}, plural},
-    core::{perf, ports::Found, presets::Preset},
+    app::{Act, App, first::{First, FirstAct, Stage}, plural},
+    core::{optimizer::suits, perf, ports::Found, presets::Preset},
 };
 use larp_ui::primitives::Rect;
 use std::sync::atomic::Ordering;
@@ -156,13 +156,17 @@ fn option(c: &mut Canvas, r: Rect, on: bool, title: &str, detail: &str, act: Act
 }
 
 fn saves(app: &App, f: &First, c: &mut Canvas, a: Rect) {
-    let mut y = ask(c, a, "Você tem jogos salvos em outro port?", "O Shinka procurou neste PC. Se você escolher um, ele faz uma cópia conferida. O original fica onde está, sem mudança.");
+    let mut y = ask(c, a, "Você tem jogos salvos em outro port?", "Se tiver, o Shinka faz uma cópia conferida. O original fica onde está, sem mudança.");
     let row = 58.0;
     let room = a.bottom() - 54.0 - 20.0;
     match &f.found {
-        None => {
+        None if app.busy("first-saves") => {
             c.text("Procurando nos discos deste PC…", a.x, y, BODY, skin::bright());
             y += 34.0;
+        }
+        None => {
+            option(c, Rect::new(a.x, y, a.w, row), false, "Procurar neste PC", "Olha só os nomes das pastas nos discos internos, em até alguns segundos. Nada é enviado.", Act::First(FirstAct::FindSaves));
+            y += row + 8.0;
         }
         Some(found) => {
             // The chosen one is always on the page, however many there are.
@@ -199,16 +203,15 @@ fn saves(app: &App, f: &First, c: &mut Canvas, a: Rect) {
 }
 
 fn graphics(app: &App, f: &First, c: &mut Canvas, a: Rect) {
-    let hw = app.machine.as_ref().map(|m| &m.hw);
-    let vram = hw.and_then(|h| h.dedicated_mib);
-    let text = match hw.and_then(|h| h.gpu.as_deref()) {
-        Some(gpu) => format!("Sua placa: {gpu}, {:.0} GB. A sugestão é uma estimativa pela memória dela. Dá para mudar tudo depois.", vram.unwrap_or(0) as f32 / 1024.0),
+    let start = app.machine.as_ref().map(suits);
+    let text = match &start {
+        Some(s) => format!("{} Dá para mudar tudo depois.", s.why),
         None => "Lendo a sua placa de vídeo… Dá para mudar tudo depois.".into(),
     };
-    let y = ask(c, a, "Com qual gráfico você quer jogar?", &text);
+    let y = ask(c, a, "Aplicar a configuração recomendada para este PC?", &text);
     let gap = 12.0;
     let (w, h) = ((a.w - gap * 2.0) / 3.0, ((a.bottom() - 54.0 - 22.0 - y - gap) * 0.5).clamp(96.0, 138.0));
-    let best = vram.map(|v| suits(Some(v)));
+    let best = start.map(|s| s.preset);
     for (i, p) in Preset::ALL.into_iter().enumerate() {
         let r = Rect::new(a.x + (w + gap) * (i % 3) as f32, y + (h + gap) * (i / 3) as f32, w, h);
         let on = f.preset == p;

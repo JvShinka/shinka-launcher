@@ -108,7 +108,9 @@ fn above(app: &App, c: &mut Canvas, layout: &mut Layout, popup: Popup) {
 /// The state of the whole launcher in one word, with its color.
 fn state(app: &App) -> (&'static str, Tint) {
     let ready = app.install.as_ref().map(|i| i.ready());
-    if app.game || app.activity.iter().any(|b| matches!(b, Block::Game(_))) {
+    if app.phase().starting() {
+        ("INICIANDO", Tint::Good)
+    } else if app.game || app.activity.iter().any(|b| matches!(b, Block::Game(_))) {
         ("JOGANDO", Tint::Good)
     } else if app.preparing.is_some() || app.activity.iter().any(|b| matches!(b, Block::Setup(_))) {
         ("PREPARANDO", Tint::Advice)
@@ -155,7 +157,8 @@ fn search(app: &App, c: &mut Canvas, from: f32) {
     icons::draw(c, icons::SEARCH, r.x + 12.0, r.y + 13.0, 18.0, SOFT);
     let (tx, ty) = (r.x + 40.0, r.y + 11.0);
     if app.query.is_empty() {
-        c.fit("Buscar configurações (Ctrl+F)", tx, ty, r.w - 50.0, BODY, MUTED);
+        let hint = ["Buscar configurações (Ctrl+F)", "Buscar (Ctrl+F)"].into_iter().find(|h| c.measure(h, BODY) <= r.w - 50.0).unwrap_or("Buscar");
+        c.fit(hint, tx, ty, r.w - 50.0, BODY, MUTED);
         if active {
             c.fill(Rect::new(tx - 2.0, ty + 2.0, 1.5, 18.0), skin::accent(), 0.0);
         }

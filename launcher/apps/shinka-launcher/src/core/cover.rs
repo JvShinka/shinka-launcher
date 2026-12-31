@@ -28,7 +28,7 @@ fn drawn() -> Image {
     };
     // A fixed scatter, so the picture is the same every time.
     let noise = |n: u32| (n.wrapping_mul(2_654_435_761) >> 16) as f32 / 65_535.0;
-    for (i, pixel) in out.rgba.chunks_exact_mut(4).enumerate() {
+    for (i, pixel) in out.rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         let (px, py) = (i as u32 % w, i as u32 / w);
         let (x, y) = (px as f32 / w as f32, py as f32 / h as f32);
         let sky = |y: f32| {

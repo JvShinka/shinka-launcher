@@ -1,3 +1,8 @@
+NOT THE SHINKA GUIDE. This is the original LMB Launcher 0.9.0 guide, kept as
+upstream wrote it. It does not ship with Shinka. For Shinka, read LEIA-ME.txt.
+
+----------------------------------------------------------------------------
+
 LMB LAUNCHER v0.9.0
 Windows x64
 

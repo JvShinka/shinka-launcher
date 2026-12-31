@@ -3,15 +3,19 @@ use super::{
     canvas::Canvas,
     skin,
     theme::*,
-    widgets::{Look, Tint, button_row, card_around, lamp, link, meter, toggle},
+    widgets::{Look, Tint, button, button_row, button_width, card_around, check, disabled, lamp, link, meter, toggle},
 };
 use crate::{
-    app::{Act, App, lab::{LabAct, Tab}, plural},
+    app::{Act, App, Fix, lab::{LabAct, Tab}, plural},
     core::{
         components::{CATALOG, FileState},
         dossier,
-        perf::{Compared, NOISE_MS, compare},
+        optimizer::{Profile, suits},
+        catalog::ROWS,
+        perf::{Compared, Limit, NOISE_MS, compare},
+        power::{GRAPHICS_PAGE, POWER_PAGE},
         preflight::{Area, Item, Verdict},
+        svpi::{ENOUGH, Effect, Mode, spare},
         tech::Status,
     },
 };
@@ -39,6 +43,7 @@ pub fn draw(app: &App, c: &mut Canvas, a: Rect) -> f32 {
         Tab::Tech => techs(app, c, Rect::new(a.x, y, a.w, 0.0)),
         Tab::Components => components(app, c, Rect::new(a.x, y, a.w, 0.0)),
         Tab::Speed => speed(app, c, Rect::new(a.x, y, a.w, 0.0)),
+        Tab::Visual => visual(app, c, Rect::new(a.x, y, a.w, 0.0)),
     };
     y - a.y
 }
@@ -139,7 +144,11 @@ fn pc(app: &App, c: &mut Canvas, a: Rect) -> f32 {
             for item in items {
                 y += line(c, r, y, &item.name, item.verdict.title(), color(item.verdict), &[(&item.found, SOFT), (&item.note, GOLD_HI)]);
                 if let Some(url) = item.link.as_ref().filter(|_| item.verdict != Verdict::Compatible) {
-                    link(c, "Abrir página oficial", r.x + 20.0, y - 6.0, Act::Web(url.clone()));
+                    let (label, act) = match [POWER_PAGE, GRAPHICS_PAGE].into_iter().find(|p| p == url) {
+                        Some(page) => ("Abrir no Windows", Act::Fix(Fix::System(page))),
+                        None => ("Abrir página oficial", Act::Web(url.clone())),
+                    };
+                    link(c, label, r.x + 20.0, y - 6.0, act);
                     y += 30.0;
                 }
             }
@@ -189,7 +198,7 @@ fn components(app: &App, c: &mut Canvas, a: Rect) -> f32 {
     if app.lab.files.is_empty() {
         return waiting(app, c, a);
     }
-    let top = c.wrap("São as bibliotecas dos fabricantes que o motor usa, sempre em uma versão fixa. O Shinka compara cada arquivo com o publicado e confere a assinatura. Ele não baixa nada sozinho: se faltar algo, você traz o pacote oficial.", a.x, a.y, a.w.min(900.0), BODY, SOFT) + 16.0;
+    let top = c.wrap("São as bibliotecas dos fabricantes que o motor usa, sempre em uma versão fixa. O Shinka compara cada arquivo com o publicado e confere a assinatura. Nada é baixado sem o seu clique.", a.x, a.y, a.w.min(900.0), BODY, SOFT) + 16.0;
     top + columns(c, Rect::new(a.x, a.y + top, a.w, 0.0), CATALOG.components.len(), |c, r, i| {
         let item = &CATALOG.components[i];
         let state = app.lab.files.iter().find(|s| s.id == item.id).map_or(FileState::Absent, |s| s.state());
@@ -242,6 +251,132 @@ fn pt(v: f32, digits: usize) -> String {
     format!("{v:.digits$}").replace('.', ",")
 }
 
+fn limit_name(l: Limit) -> &'static str {
+    match l {
+        Limit::Gpu => "Placa de vídeo",
+        Limit::Cpu => "Processador",
+        Limit::Waiting => "Espera entre processador e placa",
+        Limit::Vram => "Memória de vídeo",
+        Limit::Ram => "Memória RAM",
+        Limit::Streaming => "Carregamento de texturas",
+        Limit::Shaders => "Preparação de shaders",
+        Limit::Unknown => "Não identificado",
+    }
+}
+
+/// Shinka Visual Performance Intelligence: what limits, what would change, what it did.
+fn visual(app: &App, c: &mut Canvas, a: Rect) -> f32 {
+    let (mode, last) = (app.prefs.visual, app.lab.matches.last());
+    let two = a.w >= WIDE;
+    let w = if two { (a.w - GAP) * 0.5 } else { a.w };
+    let trial = app.trial();
+    let mut h = card_around(c, Rect::new(a.x, a.y, w, 0.0), Tint::Plain, |c, r| {
+        let mut y = r.y + c.wrap("Shinka Visual Performance Intelligence", r.x, r.y, r.w, HEAD, TEXT) + 4.0;
+        y += c.wrap("Lê a última partida, sugere mudanças pequenas e mede o resultado nas próximas. Nada muda sem o seu clique.", r.x, y, r.w, BODY, SOFT) + 12.0;
+        let mut x = r.x;
+        for m in Mode::ALL {
+            let bw = button_width(c, m.title(), false);
+            if x > r.x && x + bw > r.right() {
+                (x, y) = (r.x, y + 46.0);
+            }
+            button(c, Rect::new(x, y, bw, 38.0), m.title(), if m == mode { Look::Primary } else { Look::Quiet }, Act::Lab(LabAct::Mode(m)));
+            x += bw + 8.0;
+        }
+        y += 50.0;
+        y += c.wrap(mode.about(), r.x, y, r.w, BODY, TEXT) + 14.0;
+
+        let limits = app.visual_limits();
+        let found = match last {
+            None => "Ainda não medido. Jogue alguns minutos".to_owned(),
+            Some(_) if limits.is_empty() => "Nenhum limite claro na última partida".into(),
+            Some(_) => limits.iter().map(|l| limit_name(*l)).collect::<Vec<_>>().join(", "),
+        };
+        let room = match last.filter(|s| s.vram_budget > 0) {
+            None => "Não disponível".to_owned(),
+            Some(s) => format!("{} MB livres no pico{}", s.vram_budget.saturating_sub(s.vram_peak), if spare(last) { ", há folga" } else { ", sem folga segura" }),
+        };
+        let state = match (&trial, mode) {
+            (Some(t), _) => format!("Mudanças do modo {} em uso", t.mode.title()),
+            (None, Mode::Off) => "Desligado".into(),
+            (None, _) => "Pronto, nada aplicado".into(),
+        };
+        let profile = app.machine.as_ref().map_or("Lendo este PC…", |m| Profile::Preset(suits(m).preset).title()).to_owned();
+        for (name, value) in [("Estado", state), ("Perfil recomendado", profile), ("Gargalo identificado", found), ("Margem de VRAM", room)] {
+            c.text(name, r.x, y, BODY, MUTED);
+            y += c.wrap(&value, r.x + 180.0, y, r.w - 180.0, BODY, TEXT).max(20.0) + 6.0;
+        }
+        y += 10.0;
+        let end = button_row(c, r.x, y, &[("Analisar meu PC", Look::Quiet, Act::Lab(LabAct::Check))]);
+        link(c, "Ver diagnóstico", end + 6.0, y + 10.0, Act::Lab(LabAct::Tab(Tab::Speed)));
+        y + 40.0 - r.y
+    }) + GAP;
+    h += card_around(c, Rect::new(a.x, a.y + h, w, 0.0), Tint::Plain, |c, r| {
+        c.text("O que ele não sabe", r.x, r.y, HEAD, TEXT);
+        32.0 + c.wrap("Temperatura, sincronização e driver não têm leitura segura, então nunca aparecem como causa. No render nativo a medição não está disponível: os números vêm só do motor normal. Trocar de placa, driver ou tela pede partidas novas.", r.x, r.y + 32.0, r.w, SMALL, SOFT)
+    }) + GAP;
+
+    let (x, top) = if two { (a.x + w + GAP, a.y) } else { (a.x, a.y + h) };
+    let mut k = card_around(c, Rect::new(x, top, w, 0.0), Tint::Plain, |c, r| {
+        c.text("Mudanças sugeridas", r.x, r.y, HEAD, TEXT);
+        let mut y = r.y + 34.0;
+        if app.lab.visual.is_empty() {
+            let text = match mode {
+                Mode::Off => "O modo está desligado. Escolha outro para ver sugestões.",
+                _ if app.settings.is_none() || app.machine.is_none() => "Ainda lendo este PC e as configurações.",
+                Mode::Performance if last.is_none() => "Sem uma partida medida não há limite para atacar. Jogue alguns minutos e volte.",
+                Mode::Quality if last.is_none() => "Sem uma partida medida não dá para saber se há folga. Jogue alguns minutos e volte.",
+                _ => "Nada a mudar: não há motivo comprovado para mexer nas suas configurações.",
+            };
+            return y - r.y + c.wrap(text, r.x, y, r.w, BODY, SOFT);
+        }
+        for (i, p) in app.lab.visual.iter().enumerate() {
+            let row = &ROWS[p.row];
+            check(c, Rect::new(r.x, y, 22.0, 22.0), p.selected, Act::Lab(LabAct::Tick(i)));
+            let (tx, tw) = (r.x + 36.0, r.w - 36.0);
+            y += c.wrap(&format!("{}: {} → {}", row.label, row.show(&p.from), row.show(&p.to)), tx, y, tw, LABEL, TEXT) + 2.0;
+            y += c.wrap(&p.reason, tx, y, tw, SMALL, SOFT) + 2.0;
+            y += c.wrap(&format!("{}. {}.", p.impact, p.certainty.title()), tx, y, tw, SMALL, MUTED) + 14.0;
+        }
+        let some = app.lab.visual.iter().any(|p| p.selected);
+        let bw = button_width(c, "Aplicar recomendação", false);
+        let b = Rect::new(r.x, y, bw, 38.0);
+        if some && !app.writing() {
+            button(c, b, "Aplicar recomendação", Look::Primary, Act::Lab(LabAct::Improve));
+        } else {
+            disabled(c, b, "Aplicar recomendação");
+        }
+        y += 48.0;
+        y += c.wrap("Antes de gravar, o Shinka guarda uma cópia das configurações.", r.x, y, r.w, SMALL, MUTED);
+        y - r.y
+    }) + GAP;
+    if let Some(t) = trial {
+        k += card_around(c, Rect::new(x, top + k, w, 0.0), Tint::Plain, |c, r| {
+            c.text("Melhorias aplicadas", r.x, r.y, HEAD, TEXT);
+            let mut y = r.y + 34.0;
+            for (row, change) in t.standing(|row| app.value(row)) {
+                let row = &ROWS[row];
+                y += c.wrap(&format!("{}: {} → {}", row.label, row.show(&change.from), row.show(&change.to)), r.x, y, r.w, BODY, SOFT) + 4.0;
+            }
+            y += 10.0;
+            c.text("Efeito medido", r.x, y, LABEL, TEXT);
+            y += 24.0;
+            let (text, ink) = match app.visual_effect() {
+                None => return y - r.y,
+                Some(Effect::OtherPc) => ("A placa, o driver ou a tela mudou. As partidas de antes não servem para comparar: analise de novo.".to_owned(), GOLD_HI),
+                Some(Effect::Waiting { before, after }) => (format!("Ainda sem resultado: {before} de {ENOUGH} partidas antes e {after} de {ENOUGH} depois. Passe pelos mesmos lugares."), SOFT),
+                Some(Effect::Little) => ("As partidas não têm cenas parecidas o bastante. Passe pelos mesmos lugares.".into(), SOFT),
+                Some(Effect::Same { ms }) => (format!("Sem diferença comprovada: {} ms por quadro, menos que a variação normal de {} ms.", pt(ms.abs(), 1), pt(NOISE_MS, 1)), SOFT),
+                Some(Effect::Faster { ms }) => (format!("Mais rápido neste PC: menos {} ms por quadro, em três partidas de cada lado.", pt(ms.abs(), 1)), skin::bright()),
+                Some(Effect::Slower { ms }) => (format!("Mais lento neste PC: mais {} ms por quadro. Vale restaurar.", pt(ms.abs(), 1)), GOLD_HI),
+            };
+            y += c.wrap(&text, r.x, y, r.w, BODY, ink) + 14.0;
+            button_row(c, r.x, y, &[("Restaurar configurações anteriores", Look::Quiet, Act::Lab(LabAct::Undone))]);
+            y + 38.0 - r.y
+        }) + GAP;
+    }
+    if two { h.max(k) } else { h + k }
+}
+
 fn speed(app: &App, c: &mut Canvas, a: Rect) -> f32 {
     let last = app.lab.matches.last();
     let two = a.w >= WIDE;
@@ -263,6 +398,7 @@ fn speed(app: &App, c: &mut Canvas, a: Rect) -> f32 {
             ("Início", s.began.clone()),
             ("Menor e maior", format!("{} e {} FPS", pt(s.low, 1), pt(s.high, 1))),
             ("Quadros lentos (5%)", format!("a partir de {} ms", pt(s.p95, 1))),
+            ("Quadros lentos (1%)", if s.p99 > 0.0 { format!("a partir de {} ms", pt(s.p99, 1)) } else { "Não disponível nesta partida".into() }),
             ("Quadro mais longo", format!("{} ms", pt(s.longest, 0))),
         ] {
             c.text(name, r.x, y, BODY, MUTED);

@@ -1410,13 +1410,14 @@ fn source_files_uses_microsoft_game_config_executable_name() {
     );
     let found = source_files(&install.source).unwrap();
     assert_eq!(found.dir, install.source);
-    assert_eq!(found.exe, custom_exe);
+    // The configuration names it in capitals: for Windows it is the same file.
+    assert!(text(&found.exe).eq_ignore_ascii_case(text(&custom_exe)));
 
     let report = install.set_up();
     assert!(report.converted);
     let convert = install.tools.last(Tool::Converter, "convert");
     let flag_pos = convert.iter().position(|arg| arg == "--title-exe").unwrap();
-    assert_eq!(convert[flag_pos + 1], text(&custom_exe));
+    assert!(convert[flag_pos + 1].eq_ignore_ascii_case(text(&custom_exe)));
     assert_eq!(setup_status(&install.root), SetupStatus::Ready);
 }
 

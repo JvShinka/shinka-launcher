@@ -21,7 +21,13 @@ impl Profile {
     pub fn title(self) -> &'static str {
         match self {
             Self::Recommended => "Recomendado para este PC",
-            Self::Preset(p) => p.title(),
+            // What each one is for comes first. The console is the one it imitates.
+            Self::Preset(Preset::HighEnd) => "Qualidade máxima (PC de ponta)",
+            Self::Preset(Preset::Ps5Pro) => "Qualidade (PS5 Pro)",
+            Self::Preset(Preset::SeriesX) => "Equilibrado (Series X)",
+            Self::Preset(Preset::SeriesS) => "Equilibrado leve (Series S)",
+            Self::Preset(Preset::Performance) => "Desempenho",
+            Self::Preset(Preset::Basic) => "Desempenho máximo (PC básico)",
         }
     }
     pub fn about(self) -> &'static str {
@@ -69,8 +75,91 @@ impl Proposal {
     }
 }
 
+/// The preset to start from on this PC, and what it was chosen by.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Start {
+    pub preset: Preset,
+    pub why: String,
+    /// Things that hold the game back and that no preset solves.
+    pub warnings: Vec<String>,
+}
+
+/// Where a card of this size starts, the heaviest first, as places in `Preset::ALL`. The sizes are the
+/// 16, 12, 10, 8 and 6 GB classes, a little under them because Windows never shows the whole number.
+fn class(vram_mib: usize) -> usize {
+    match vram_mib {
+        15_000.. => 1,
+        11_000.. => 2,
+        9_000.. => 3,
+        5_500.. => 4,
+        _ => 5,
+    }
+}
+
+/// The size of the card only says where to begin. An old card and a 4K screen each go one step down;
+/// nothing goes up, because no preset was measured on other PCs. There is no score.
+pub fn suits(pc: &Machine) -> Start {
+    let vram = pc.hw.dedicated_mib;
+    let mut at = class(vram.unwrap_or(0));
+    let mut because = Vec::new();
+    let arch = pc.hw.arch_name();
+    let old = vram.is_some_and(|v| v >= 5_500) && !matches!(arch, "blackwell" | "ada" | "ampere" | "rdna4" | "rdna3" | "rdna2" | "arc");
+    if old {
+        at += 1;
+        let known = arch == "turing" || pc.hw.gpu.as_deref().is_some_and(|g| g.to_uppercase().contains("GTX"));
+        because.push(if known { "a placa é de uma geração anterior" } else { "a geração da placa não foi reconhecida" });
+    }
+    let pixels = pc.hw.resolution.as_deref().and_then(|r| {
+        let (w, h) = r.split_once('x')?;
+        Some(w.trim().parse::<u64>().ok()? * h.trim().parse::<u64>().ok()?)
+    });
+    if pixels.is_some_and(|p| p > 6_000_000) {
+        at += 1;
+        because.push("a tela tem muitos pixels");
+    }
+    let preset = Preset::ALL[at.min(Preset::ALL.len() - 1)];
+
+    let mut found = Vec::new();
+    if let (Some(gpu), true) = (&pc.hw.gpu, vram.is_some()) {
+        found.push(format!("uma {gpu} com {} de memória de vídeo", pc.vram()));
+    }
+    if let Some(cores) = pc.cores {
+        found.push(format!("um processador de {cores} núcleos"));
+    }
+    if pc.ram_total_mib > 0 {
+        found.push(format!("{} de RAM", super::machine::gib(pc.ram_total_mib)));
+    }
+    if pc.hw.resolution.is_some() {
+        found.push(format!("uma tela de {}", pc.monitor()));
+    }
+    let list = match found.split_last() {
+        None => "Este PC não informou a placa, então a sugestão é a mais leve".to_owned(),
+        Some((last, [])) => format!("Encontramos {last}"),
+        Some((last, rest)) => format!("Encontramos {} e {last}", rest.join(", ")),
+    };
+    let step = if because.is_empty() { String::new() } else { format!(", um passo mais leve porque {}", because.join(" e ")) };
+    let why = format!("{list}. O ponto de partida é {}{step}. É uma estimativa: só uma partida medida confirma.", Profile::Preset(preset).title());
+
+    let mut warnings = Vec::new();
+    if pc.cores.is_some_and(|c| c < 6) {
+        warnings.push("Com menos de 6 núcleos, o processador deve limitar os quadros em qualquer predefinição.".into());
+    }
+    if (1..15_000).contains(&pc.ram_total_mib) {
+        warnings.push("Com menos de 16 GB de RAM, feche outros programas antes de jogar.".into());
+    }
+    if let (Some(v), Some(b)) = (vram, pc.vram_budget_mib)
+        && v >= 4_000
+        && b * 10 < v as u64 * 7
+    {
+        warnings.push(format!("O Windows só libera {} de {} da placa agora. Outro programa pode estar usando o resto.", super::machine::gib(b), pc.vram()));
+    }
+    Start { preset, why, warnings }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Plan {
+    /// Only for the recommendation.
+    pub start: Option<Start>,
     pub proposals: Vec<Proposal>,
     /// Facts worth knowing that change nothing.
     pub notes: Vec<String>,
@@ -137,6 +226,10 @@ fn recommended(doc: &LmbDoc, pc: &Machine) -> Plan {
         notes.push("Upscaling em Qualidade mantido: é o ponto alto de nitidez antes do modo nativo.".into());
     }
 
+    // Less memory than the game's full textures ask for. It changes the image, so it waits for the user.
+    if (1..9_000).contains(&vram) {
+        b.push("texture_detail", "1 level down", format!("Com {}, texturas completas trocam o tempo todo e chegam borradas. Um nível abaixo cabe melhor.", pc.vram()), "Texturas um pouco menos nítidas, menos trocas", Estimate, false);
+    }
     if vram >= 11_000 {
         b.push("texture_detail", "full", format!("{} de memória de vídeo comportam as texturas completas.", pc.vram()), "Texturas mais nítidas, mais memória de vídeo", Estimate, true);
     }
@@ -189,7 +282,7 @@ fn recommended(doc: &LmbDoc, pc: &Machine) -> Plan {
         b.push("resolution", "match_monitor", format!("O monitor é {}. Outra resolução é esticada ou reduzida.", pc.monitor()), "Imagem na resolução do monitor", Documented, true);
     }
     // Shadows stay as they are: high to medium gave nothing measurable on 2026-12-28 and looked worse.
-    for (key, name) in [("rt_gi_ultra", "Iluminação global ultra"), ("tree_tessellation", "Tesselação das árvores")] {
+    for (key, name) in [("rt_gi_ultra", "Luz indireta ultra"), ("tree_tessellation", "Tesselação das árvores")] {
         if b.now(key) == "on" {
             notes.push(format!("{name} está ligada e custa caro. Mantive porque reduzir qualidade é decisão sua."));
         }
@@ -197,7 +290,7 @@ fn recommended(doc: &LmbDoc, pc: &Machine) -> Plan {
     if b.now("fg_multiplier") != "off" {
         notes.push("Geração de quadros mantida como você escolheu.".into());
     }
-    Plan { proposals: b.out, notes, unsupported: Vec::new() }
+    Plan { start: Some(suits(pc)), proposals: b.out, notes, unsupported: Vec::new() }
 }
 
 fn preset(preset: Preset, doc: &LmbDoc, pc: &Machine) -> Plan {
@@ -224,11 +317,11 @@ fn preset(preset: Preset, doc: &LmbDoc, pc: &Machine) -> Plan {
             })
         })
         .collect();
-    let mut notes = vec!["Controles, tela, HUD e outras escolhas pessoais não mudam.".into()];
+    let mut notes = vec!["Controles, tela, painel de desempenho e outras escolhas pessoais não mudam.".into()];
     if preset == Preset::HighEnd && vram > 0 && vram < 15_000 {
         notes.push(format!("{} é pouco para este perfil. Espere troca de texturas em áreas densas.", pc.vram()));
     }
-    Plan { proposals, notes, unsupported: Vec::new() }
+    Plan { start: None, proposals, notes, unsupported: Vec::new() }
 }
 
 fn impact(key: &str, preset: Preset) -> &'static str {
@@ -245,6 +338,13 @@ fn impact(key: &str, preset: Preset) -> &'static str {
         k if k.starts_with("rt_") || k == "ray_reconstruction" || k == "bvh_quality" => "Luzes, reflexos e custo da placa",
         _ => "Detalhe da imagem e custo da placa",
     }
+}
+
+/// Leaves only what this hardware can use.
+pub fn only_possible(proposals: &mut Vec<Proposal>, pc: &Machine) {
+    let mut plan = Plan { proposals: std::mem::take(proposals), ..Default::default() };
+    limits(&mut plan, pc);
+    *proposals = plan.proposals;
 }
 
 /// Options this hardware cannot use. Proposals for them are dropped.
@@ -265,11 +365,11 @@ fn limits(plan: &mut Plan, pc: &Machine) {
         plan.unsupported.push("A geração de quadros do DLSS precisa de uma placa RTX 40 ou 50. A do FSR não depende disso.".into());
     }
     if vendor == "nvidia" && arch != "ada" {
-        plan.unsupported.push("O MFG Unlocker embutido só atua em placas RTX 40.".into());
+        plan.unsupported.push("O multiplicador de quadros para placas antigas só atua na linha RTX 40.".into());
     }
     if pc.cpu.is_some() && pc.cpu_variant() != "znver5" {
         plan.unsupported.push(format!(
-            "A variante znver5 do runtime exige Zen 5. {} usa a x86-64-v3.",
+            "A versão do motor para Zen 5 não serve neste processador. {} usa a versão comum.",
             pc.cpu_name()
         ));
     }
@@ -280,6 +380,7 @@ fn limits(plan: &mut Plan, pc: &Machine) {
 mod tests {
     use super::*;
     use crate::core::{guard, settings::Settings};
+    use larp_launcher::discover;
 
     const CURRENT: &str = "[meta]\nconsole = \"series-x\"\nlauncher_preset = \"series_x\"\nprofile = \"series_x\"\n[graphics]\nfg_backend = \"auto\"\nfg_multiplier = \"2x\"\nlatency_mode = \"reflex_boost\"\nstream_budget = 0\nupscaler = \"dlss\"\nupscaler_mode = \"quality\"\nvram_limit = \"off\"\n[ui]\nperf_overlay = \"off\"\n";
 
@@ -293,7 +394,7 @@ mod tests {
         assert!(get(&plan, "upscaler").is_none() && get(&plan, "upscaler_mode").is_none());
         assert!(get(&plan, "vram_limit").is_none(), "the whole card is for the game");
         assert!(get(&plan, "stream_budget").is_none());
-        assert!(plan.unsupported.iter().any(|t| t.contains("znver5")));
+        assert!(plan.unsupported.iter().any(|t| t.contains("Zen 5")));
         for p in &plan.proposals {
             assert!(!p.reason.is_empty() && ROWS[p.row].accepts(&p.to));
         }
@@ -314,6 +415,45 @@ mod tests {
         assert!(gtx.contains("Reconstruction") && !gtx.contains("Reflex"), "{gtx}");
         let amd = said("AMD Radeon RX 9070 XT", 0x1002, "rdna4");
         assert!(amd.contains("Reconstruction") && amd.contains("Reflex") && !amd.contains("RTX 40"), "{amd}");
+    }
+
+    #[test]
+    fn each_size_of_card_has_its_start_and_age_and_screen_lower_it() {
+        let start = |gpu: &str, vendor: u32, vram: usize, screen: &str| {
+            let mut pc = Machine::sample();
+            pc.hw.gpu_arch = discover::detect_gpu_arch(Some(vendor), Some(gpu)).map(Into::into);
+            (pc.hw.gpu, pc.hw.vendor, pc.hw.dedicated_mib, pc.hw.resolution) = (Some(gpu.into()), Some(vendor), Some(vram), Some(screen.into()));
+            suits(&pc)
+        };
+        use Preset::*;
+        for (gpu, vendor, vram, screen, preset) in [
+            ("NVIDIA GeForce RTX 5080", 0x10de, 16_100, "2560x1440", Ps5Pro),
+            ("NVIDIA GeForce RTX 5070", 0x10de, 11_994, "2560x1440", SeriesX),
+            ("NVIDIA GeForce RTX 3080", 0x10de, 10_053, "2560x1440", SeriesS),
+            ("NVIDIA GeForce RTX 4060", 0x10de, 7_957, "1920x1080", Performance),
+            ("NVIDIA GeForce RTX 3050", 0x10de, 5_996, "1920x1080", Performance),
+            // Old with much memory is not better than new with less.
+            ("NVIDIA GeForce GTX 1080 Ti", 0x10de, 11_127, "1920x1080", SeriesS),
+            ("NVIDIA GeForce GTX 1070", 0x10de, 8_087, "1920x1080", Basic),
+            ("AMD Radeon RX 9070 XT", 0x1002, 16_304, "3840x2160", SeriesX),
+            ("Intel(R) UHD Graphics 770", 0x8086, 128, "1920x1080", Basic),
+        ] {
+            let s = start(gpu, vendor, vram, screen);
+            assert_eq!(s.preset, preset, "{gpu} em {screen}: {}", s.why);
+            assert!(s.why.contains(gpu) && s.why.contains("estimativa"), "{}", s.why);
+        }
+        let nothing = suits(&Machine::default());
+        assert_eq!(nothing.preset, Basic);
+        assert!(nothing.why.contains("não informou"), "nada inventado: {}", nothing.why);
+    }
+
+    #[test]
+    fn a_smaller_texture_is_offered_to_small_cards_and_never_chosen_for_the_user() {
+        let mut pc = Machine::sample();
+        pc.hw.dedicated_mib = Some(8_000);
+        let p = plan(Profile::Recommended, &LmbDoc::parse(CURRENT), &pc);
+        assert_eq!(get(&p, "texture_detail").map(|p| (p.to.as_str(), p.selected)), Some(("1 level down", false)));
+        assert!(get(&plan(Profile::Recommended, &LmbDoc::parse(CURRENT), &Machine::sample()), "texture_detail").is_none_or(|p| p.to == "full"));
     }
 
     #[test]
