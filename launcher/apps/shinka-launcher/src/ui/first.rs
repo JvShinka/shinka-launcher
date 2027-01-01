@@ -1,4 +1,4 @@
-//! The three questions of the first start, one at a time, and the preparation that follows them.
+//! The questions of the first start, one at a time, and the preparation that follows them.
 use super::{
     canvas::Canvas,
     icons,
@@ -9,21 +9,16 @@ use super::{
 };
 use crate::{
     app::{Act, App, first::{First, FirstAct, Stage}, plural},
-    core::{games::EXE, optimizer::suits, perf, ports::Found, presets::Preset},
+    core::{games::EXE, native, optimizer::suits, perf, ports::Found, presets::Preset, reuse::Fit, shaders::{self, size}, speed::{self, KEPT, Speed}},
 };
 use larp_ui::primitives::Rect;
-use std::sync::atomic::Ordering;
 
 const WIDE: f32 = 940.0;
+const PLAY: &str = "JOGAR";
 
 fn gib(bytes: u64) -> String {
     format!("{:.0} GB", bytes as f64 / f64::from(1 << 30))
 }
-fn mib(bytes: u64) -> String {
-    let v = bytes as f64 / 1_048_576.0;
-    if v < 10.0 { format!("{v:.1} MB").replace('.', ",") } else { format!("{v:.0} MB") }
-}
-
 pub fn draw(app: &App, f: &First, c: &mut Canvas, fade: f32, layout: &mut Layout) {
     let w = WIDE.min(c.w - shell::PAD * 2.0);
     let a = Rect::new(((c.w - w) * 0.5).round(), 112.0, w, c.h - 112.0 - 28.0);
@@ -34,6 +29,7 @@ pub fn draw(app: &App, f: &First, c: &mut Canvas, fade: f32, layout: &mut Layout
     match f.stage {
         Stage::Game => game(app, f, c, body),
         Stage::Saves => saves(app, f, c, body),
+        Stage::Setup => setup(app, f, c, body),
         Stage::Graphics => graphics(app, f, c, body),
         Stage::Making => making(app, f, c, body),
     }
@@ -81,7 +77,7 @@ fn foot(c: &mut Canvas, a: Rect, back: Option<Stage>, next: (&str, Option<Act>))
     let w = button_width(c, next.0, true).max(220.0);
     let r = Rect::new(a.right() - w, y, w, 54.0);
     match next.1 {
-        Some(act) if act == Act::First(FirstAct::Play) => icon_button(c, r, icons::START, next.0, Look::Primary, act),
+        Some(act) if next.0 == PLAY => icon_button(c, r, icons::START, next.0, Look::Primary, act),
         Some(act) => button(c, r, next.0, Look::Primary, act),
         None => disabled(c, r, next.0),
     }
@@ -217,18 +213,118 @@ fn saves(app: &App, f: &First, c: &mut Canvas, a: Rect) {
             c.fit(e, a.x + w + 22.0, y + 2.0, a.w - w - 22.0, SMALL, CLAY);
         }
     }
-    foot(c, a, Some(Stage::Game), ("Continuar", Some(Act::First(FirstAct::To(Stage::Graphics)))));
+    foot(c, a, Some(Stage::Game), ("Continuar", Some(Act::First(FirstAct::To(Stage::Setup)))));
+}
+
+/// Two answers side by side.
+fn pair(c: &mut Canvas, a: Rect, y: f32, h: f32, answers: [(bool, &str, &str, FirstAct); 2]) {
+    let w = (a.w - 10.0) * 0.5;
+    for (i, (on, title, detail, act)) in answers.into_iter().enumerate() {
+        option(c, Rect::new(a.x + (w + 10.0) * i as f32, y, w, h), on, title, detail, Act::First(act));
+    }
+}
+
+/// The room it takes, the engine, where the shaders go and the ones this PC already has.
+fn setup(app: &App, f: &First, c: &mut Canvas, a: Rect) {
+    let mut y = ask(c, a, "Como instalar neste PC?", "Tudo o que o Shinka prepara ou baixa fica na pasta dele. Dá para mudar depois.");
+    let Some(own) = app.own.as_ref() else { return };
+    let engine = native::available(&own.root);
+    let on = engine && app.prefs.native;
+    let (need, free) = match &f.game {
+        Some(Ok(g)) => (g.need, g.free),
+        _ => (0, None),
+    };
+    // Shaders on another disk take nothing from this one.
+    let disk = |p: &std::path::Path| p.components().next().map(|d| d.as_os_str().to_ascii_lowercase());
+    let apart = f.place.as_ref().filter(|(p, _)| disk(p) != disk(&own.root));
+    let here = need + if apart.is_some() { 0 } else { shaders::ROOM };
+    let tight = free.is_some_and(|v| v < here) || apart.is_some_and(|(_, v)| v.is_some_and(|v| v < shaders::ROOM));
+    let strip = Rect::new(a.x, y, a.w, 62.0);
+    card(c, strip, if tight { Tint::Advice } else { Tint::Plain });
+    let unknown = || "Não deu para ler".to_owned();
+    let left = match (free, apart) {
+        (Some(v), _) if v < here => format!("Faltam {}", gib(here - v)),
+        (Some(v), _) => format!("Cerca de {}", gib(v - here)),
+        _ => unknown(),
+    };
+    let shade = match apart {
+        Some((_, Some(v))) => format!("Até {} de {}", gib(shaders::ROOM), gib(*v)),
+        _ => format!("Até {}", gib(shaders::ROOM)),
+    };
+    let stats = [("Espaço livre agora", free.map_or_else(unknown, gib)), ("Jogo e texturas", format!("Até {}", gib(need))), (if apart.is_some() { "Shaders, no outro disco" } else { "Shaders, com o uso" }, shade), ("Vai sobrar", left)];
+    let w = (strip.w - 40.0) / stats.len() as f32;
+    for (i, (name, value)) in stats.iter().enumerate() {
+        let x = strip.x + 20.0 + w * i as f32;
+        c.fit(name, x, strip.y + 9.0, w - 12.0, SMALL, SOFT);
+        c.fit(value, x, strip.y + 29.0, w - 12.0, LABEL, if tight && i == 3 { GOLD_HI } else { TEXT });
+    }
+    y += strip.h + 10.0;
+    let row = ((a.bottom() - 54.0 - 14.0 - y) / 3.0 - 30.0).clamp(50.0, 62.0);
+    let head = |c: &mut Canvas, text: &str, y: f32, ink| c.fit(text, a.x, y, a.w, LABEL, ink);
+
+    if engine {
+        head(c, "Qual motor usar?", y, TEXT);
+        pair(c, a, y + 24.0, row, [
+            (!on, "Motor normal (recomendado)", "O mais testado. Prepara os shaders na primeira partida.", FirstAct::Native(false)),
+            (on, "Já rodar no render nativo", "Experimental. A primeira abertura pode passar de meia hora.", FirstAct::Native(true)),
+        ]);
+    } else {
+        head(c, "Motor normal", y, TEXT);
+        c.fit("Este pacote do Shinka não traz o render nativo.", a.x, y + 24.0, a.w, BODY, SOFT);
+    }
+    y += row + 30.0;
+
+    let said = match &f.place_error {
+        Some(e) => (e.as_str(), CLAY),
+        None => ("Onde guardar os shaders?", TEXT),
+    };
+    head(c, said.0, y, said.1);
+    let home = own.root.display().to_string();
+    let (title, detail) = match &f.place {
+        Some((p, _)) => ("Em outra pasta (trocar)", p.join(shaders::FOLDER).display().to_string()),
+        None if app.busy("first-place") => ("Lendo a pasta…", String::new()),
+        None => ("Escolher outra pasta", "Pode ser em outro disco interno. As texturas ficam no Shinka.".into()),
+    };
+    pair(c, a, y + 24.0, row, [(f.place.is_none(), "Na pasta do Shinka (padrão)", &home, FirstAct::Place(None)), (f.place.is_some(), title, &detail, FirstAct::PickPlace)]);
+    y += row + 30.0;
+
+    match (&f.shaders, f.offered(on)) {
+        (None, _) => {
+            head(c, "Procurando shaders prontos neste PC…", y, skin::bright());
+            c.fit("Leva até 10 segundos. Só olha pastas dos discos internos, e nada é enviado.", a.x, y + 24.0, a.w, BODY, SOFT);
+        }
+        (Some(_), None) => {
+            head(c, "Não encontrei shaders compatíveis neste PC", y, TEXT);
+            c.fit("Sem problema: o jogo prepara os shaders na primeira vez que abrir.", a.x, y + 24.0, a.w, BODY, SOFT);
+        }
+        (Some(_), Some(s)) => {
+            let fit = s.fit(on);
+            let what = match fit {
+                Some(Fit::Ready) => "shaders prontos e compatíveis",
+                Some(Fit::List) => "a lista de shaders, que adianta o preparo",
+                None if on => "shaders, mas só do motor normal",
+                None => "shaders, mas só do render nativo",
+            };
+            let from = if s.here { "na pasta do Shinka".to_owned() } else { format!("de {}", s.port) };
+            head(c, &format!("Encontrei {what} ({from}, {})", size(s.bytes)), y, skin::bright());
+            let path = s.path.display().to_string();
+            let again = if s.here { "Apaga os compilados e prepara tudo de novo." } else { "Não copia nada. O jogo prepara tudo na primeira vez." };
+            pair(c, a, y + 24.0, row, [(f.reuse, "Reaproveitar (recomendado)", if s.here { "Usa os que já estão no Shinka." } else { &path }, FirstAct::Reuse(true)), (!f.reuse, "Refazer do zero", again, FirstAct::Reuse(false))]);
+        }
+    }
+    let go = f.shaders.is_some() && !app.busy("first-place");
+    foot(c, a, Some(Stage::Saves), ("Continuar", go.then_some(Act::First(FirstAct::To(Stage::Graphics)))));
 }
 
 fn graphics(app: &App, f: &First, c: &mut Canvas, a: Rect) {
     let start = app.machine.as_ref().map(suits);
     let text = match &start {
-        Some(s) => format!("{} Dá para mudar tudo depois.{}", s.why, if app.machine.as_ref().is_some_and(crate::core::machine::Machine::rtx) { " O DLSS é baixado à parte, no site da NVIDIA: o Shinka mostra como." } else { "" }),
+        Some(s) => format!("{} Dá para mudar tudo depois.{}", s.why, if app.machine.as_ref().is_some_and(crate::core::machine::Machine::rtx) { " Se faltar o DLSS, o Shinka oferece o download no próximo passo." } else { "" }),
         None => "Lendo a sua placa de vídeo… Dá para mudar tudo depois.".into(),
     };
     let y = ask(c, a, "Aplicar a configuração recomendada para este PC?", &text);
     let gap = 12.0;
-    let (w, h) = ((a.w - gap * 2.0) / 3.0, ((a.bottom() - 54.0 - 22.0 - y - gap) * 0.5).clamp(96.0, 138.0));
+    let (w, h) = ((a.w - gap * 2.0) / 3.0, ((a.bottom() - 54.0 - 44.0 - y - gap) * 0.5).clamp(96.0, 138.0));
     let best = start.map(|s| s.preset);
     for (i, p) in Preset::ALL.into_iter().enumerate() {
         let r = Rect::new(a.x + (w + gap) * (i % 3) as f32, y + (h + gap) * (i / 3) as f32, w, h);
@@ -249,7 +345,48 @@ fn graphics(app: &App, f: &First, c: &mut Canvas, a: Rect) {
             c.ring(r, radius);
         }
     }
-    foot(c, a, Some(Stage::Saves), ("JOGAR", Some(Act::First(FirstAct::Play))));
+    c.fit("Os dois botões preparam o jogo. Um abre o jogo no fim, o outro abre o launcher nas configurações.", a.x, a.bottom() - 54.0 - 30.0, a.w, SMALL, SOFT);
+    foot(c, a, Some(Stage::Setup), (PLAY, Some(Act::First(FirstAct::Play))));
+    let label = "Ir para configurações";
+    let (w, play) = (button_width(c, label, true), button_width(c, PLAY, true).max(220.0));
+    button(c, Rect::new(a.right() - play - 12.0 - w, a.bottom() - 54.0, w, 54.0), label, Look::Quiet, Act::First(FirstAct::Settings));
+}
+
+/// Reading and writing now, what is done, what is left and the last half minute.
+fn disk(c: &mut Canvas, r: Rect, s: &Speed, moved: u64, whole: u64) {
+    card(c, r, Tint::Plain);
+    let (x, [read, write]) = (r.x + 20.0, s.rate());
+    c.text(s.doing(), x, r.y + 12.0, LABEL, TEXT);
+    for (at, name, rate, ink) in [(x, "Lendo", read, skin::bright()), (x + 150.0, "Escrevendo", write, GOLD)] {
+        c.fill(Rect::new(at, r.y + 47.0, 8.0, 8.0), ink, 4.0);
+        c.text(name, at + 14.0, r.y + 42.0, SMALL, SOFT);
+        c.text(&speed::words(rate), at, r.y + 60.0, HEAD, TEXT);
+    }
+    let left = if whole > 0 { format!("{} de {} nesta etapa", size(whole.saturating_sub(moved)), size(whole)) } else { "esta etapa não informa o total".into() };
+    let lines = [("Já escreveu", size(s.written())), ("Falta", left), ("Livre no disco", s.free.map_or_else(|| "não deu para ler".into(), size))];
+    for (i, (name, value)) in lines.iter().enumerate() {
+        let y = r.y + 92.0 + 19.0 * i as f32;
+        c.text(name, x, y, SMALL, SOFT);
+        c.fit(value, x + 104.0, y, 230.0, SMALL_B, TEXT);
+    }
+    let g = Rect::new(x + 350.0, r.y + 38.0, r.right() - x - 370.0, r.h - 54.0);
+    if g.w < 120.0 {
+        return;
+    }
+    let peak = s.peak();
+    c.right(&format!("Pico {}", speed::words(peak)), g.right(), r.y + 13.0, SMALL, SOFT);
+    c.rule(g.x, g.bottom(), g.w, skin::edge());
+    let step = g.w / KEPT as f32;
+    for (i, pair) in s.past.iter().rev().enumerate() {
+        let x = g.right() - step * (i + 1) as f32;
+        let bar = (step * 0.5 - 1.0).max(1.0);
+        for (k, (rate, ink)) in pair.iter().zip([skin::bright(), GOLD]).enumerate() {
+            let h = (*rate / peak) as f32 * g.h;
+            if h >= 1.0 {
+                c.fill(Rect::new(x + bar * k as f32, g.bottom() - h, bar, h), ink, 0.0);
+            }
+        }
+    }
 }
 
 fn progress(c: &mut Canvas, a: Rect, y: f32, title: &str, detail: &str, share: f32, stop: Option<Act>) {
@@ -264,19 +401,23 @@ fn progress(c: &mut Canvas, a: Rect, y: f32, title: &str, detail: &str, share: f
 
 fn making(app: &App, f: &First, c: &mut Canvas, a: Rect) {
     if let Some(p) = &app.preparing {
-        let y = ask(c, a, "Preparando o seu jogo", "O Shinka converte o jogo, as texturas e os shaders para este PC. Na primeira vez pode demorar bastante, conforme o disco e o processador. Quando terminar, o jogo abre sozinho.");
+        let end = if f.stay { "Quando terminar, o launcher abre nas configurações." } else { "Quando terminar, o jogo abre sozinho." };
+        let y = ask(c, a, "Preparando o seu jogo", &format!("O Shinka converte o jogo e as texturas para este PC. Na primeira vez pode demorar bastante, conforme o disco e o processador. {end}"));
         let step = p.step();
         let title = if p.stopping() { "Parando…" } else if step.title.is_empty() { "Começando…" } else { &step.title };
         let share = if step.total > 0 { step.done as f32 / step.total as f32 } else { 0.0 };
         progress(c, a, y, title, &step.detail, share, (!p.stopping()).then_some(Act::StopPrepare));
+        disk(c, Rect::new(a.x, y + 86.0, a.w, (a.bottom() - 54.0 - 14.0 - y - 86.0).clamp(154.0, 210.0)), &p.speed(), step.moved, step.whole);
+        let label = if f.stay { "Abrir o jogo quando terminar" } else { "Ir para configurações quando terminar" };
+        let w = c.measure(label, LABEL);
+        link(c, label, a.right() - w, a.bottom() - 38.0, Act::First(FirstAct::Stay(!f.stay)));
     } else if app.busy("first-check") {
         let y = ask(c, a, "Conferindo este PC", "Placa de vídeo, driver, DirectX e as bibliotecas que o jogo usa.");
         progress(c, a, y, "Só um instante…", "", 0.0, None);
     } else if app.busy("component") {
-        let y = ask(c, a, "Baixando do fabricante", "Cada arquivo é conferido antes de entrar no lugar. Se o Windows pedir permissão de administrador, é o instalador da Microsoft.");
-        let (got, total) = (f.fetch.got.load(Ordering::Relaxed), f.fetch.total.load(Ordering::Relaxed));
-        let name = f.fetch.name.lock().map(|n| n.clone()).unwrap_or_default();
-        progress(c, a, y, &name, &format!("{} de {}", mib(got), mib(total)), if total > 0 { got as f32 / total as f32 } else { 0.0 }, Some(Act::First(FirstAct::StopFetch)));
+        let y = ask(c, a, "Instalando", &format!("{} Se o Windows pedir permissão, é o instalador do fabricante.", super::setup::OFFICIAL));
+        let (name, detail, share) = super::setup::download(&f.fetch);
+        progress(c, a, y, &name, &detail, share, Some(Act::First(FirstAct::StopFetch)));
     } else if !f.troubles.is_empty() {
         troubles(f, c, a);
     } else {
@@ -285,48 +426,70 @@ fn making(app: &App, f: &First, c: &mut Canvas, a: Rect) {
             None => ("Preparação parada", "O que ficou pronto foi guardado. Ao continuar, ela segue de onde estava."),
         };
         ask(c, a, title, text);
-        foot(c, a, Some(Stage::Graphics), (if app.prepare_error.is_some() { "Tentar de novo" } else { "Continuar" }, Some(Act::First(FirstAct::Play))));
+        foot(c, a, Some(Stage::Graphics), (if app.prepare_error.is_some() { "Tentar de novo" } else { "Continuar" }, Some(Act::First(FirstAct::Again))));
     }
 }
 
+/// What will be installed, in one quiet list. What only the person can solve comes below it.
 fn troubles(f: &First, c: &mut Canvas, a: Rect) {
+    use super::setup::{ROW, about, row};
     let needed = f.troubles.iter().any(|t| t.needed);
-    let text = if needed { "O jogo precisa destes itens para abrir. O Shinka baixa só do endereço oficial de cada fabricante." } else { "Dá para continuar, mas o jogo pode não abrir ou não ficar bom." };
-    let mut y = ask(c, a, "Falta acertar uma coisa neste PC", text);
-    let row = 66.0;
-    let fits = (((a.bottom() - 54.0 - 44.0 - y) / (row + 8.0)) as usize).max(1);
-    for t in f.troubles.iter().take(fits) {
-        let r = Rect::new(a.x, y, a.w, row);
+    let list: Vec<_> = f.troubles.iter().enumerate().filter_map(|(i, t)| Some((i, t, t.get.as_ref()?))).collect();
+    let rest: Vec<_> = f.troubles.iter().filter(|t| t.get.is_none()).collect();
+    let official = about(list.iter().any(|l| *l.2 == crate::core::setup::Get::Sm86));
+    let (title, text) = if list.is_empty() {
+        ("Falta acertar uma coisa neste PC", if needed { "O jogo precisa disto para abrir." } else { "Dá para continuar, mas o jogo pode não abrir ou não ficar bom." })
+    } else {
+        ("O que vamos instalar", official.as_str())
+    };
+    let mut y = ask(c, a, title, text);
+    let end = a.bottom() - 54.0 - 24.0;
+    // The others always keep room for one.
+    let room = end - y - if rest.is_empty() { 0.0 } else { 70.0 };
+    let fits = ((room / ROW) as usize).max(1);
+    for (k, (i, t, get)) in list.iter().take(fits).enumerate() {
+        if k > 0 {
+            c.rule(a.x, y, a.w, skin::edge());
+        }
+        row(c, Rect::new(a.x, y, a.w, ROW), &t.name, &get.detail(&t.detail), t.old, (!t.needed).then(|| (!t.skip, Act::First(FirstAct::Pick(*i)))));
+        y += ROW;
+    }
+    if list.len() > fits {
+        c.text(&format!("E mais {}.", plural(list.len() - fits, "item", "itens")), a.x, y, SMALL, MUTED);
+    }
+    if !list.is_empty() {
+        y += 12.0;
+    }
+    let tall = 62.0;
+    for t in rest.iter().take((((end - y) / (tall + 8.0)) as usize).max(1)) {
+        let r = Rect::new(a.x, y, a.w, tall);
         card(c, r, if t.needed { Tint::Bad } else { Tint::Advice });
-        let offer = t.id.as_deref().and_then(crate::core::fetch::offer);
         let mut right = r.right() - 20.0;
         let mut at = |c: &mut Canvas, label: &str, act: Act| {
             right -= c.measure(label, LABEL);
-            link(c, label, right, r.y + 22.0, act);
+            link(c, label, right, r.y + 20.0, act);
             right -= 26.0;
         };
-        if let (None, Some(id)) = (offer, &t.id) {
+        if let Some(id) = &t.id {
             at(c, "Escolher pasta", Act::Lab(crate::app::lab::LabAct::PickPackage(id.clone())));
         }
         if let Some(page) = &t.page {
             at(c, "Página oficial", Act::Web(page.clone()));
         }
-        let from = offer.map_or(String::new(), |o| format!(" Download de {}, da {}{}.", mib(o.bytes), o.from, if o.installs { ". O Windows pede permissão" } else { "" }));
-        c.fit(&t.name, r.x + 20.0, r.y + 12.0, right - r.x - 24.0, LABEL, TEXT);
-        c.fit(&format!("{}{from}", t.detail), r.x + 20.0, r.y + 36.0, right - r.x - 24.0, SMALL, SOFT);
-        y += row + 8.0;
+        c.fit(&t.name, r.x + 20.0, r.y + 10.0, right - r.x - 24.0, LABEL, TEXT);
+        c.fit(&t.detail, r.x + 20.0, r.y + 33.0, right - r.x - 24.0, SMALL, SOFT);
+        y += tall + 8.0;
     }
-    if f.troubles.len() > fits {
-        c.text(&format!("E mais {}.", plural(f.troubles.len() - fits, "item", "itens")), a.x, y, SMALL, MUTED);
-    }
-    let y = a.bottom() - 54.0;
-    if f.troubles.iter().any(crate::app::first::Trouble::fetchable) {
-        foot(c, a, Some(Stage::Graphics), ("Baixar e continuar", Some(Act::First(FirstAct::Fetch))));
+    let total: u64 = f.troubles.iter().filter(|t| t.chosen()).filter_map(|t| t.get.as_ref()).map(crate::core::setup::Get::bytes).sum();
+    let (label, act) = if total > 0 {
+        (format!("Instalar, {}", size(total)), FirstAct::Fetch)
+    } else if !needed {
+        ("Continuar".into(), FirstAct::Anyway)
     } else {
-        foot(c, a, Some(Stage::Graphics), ("Conferir de novo", Some(Act::First(FirstAct::Play))));
-    }
-    if !needed {
-        let label = "Continuar assim mesmo";
-        link(c, label, a.x + 156.0, y + 16.0, Act::First(FirstAct::Anyway));
+        ("Conferir de novo".into(), FirstAct::Again)
+    };
+    foot(c, a, Some(Stage::Graphics), (&label, Some(Act::First(act))));
+    if !needed && total > 0 {
+        link(c, "Agora não", a.x + 156.0, a.bottom() - 38.0, Act::First(FirstAct::Anyway));
     }
 }

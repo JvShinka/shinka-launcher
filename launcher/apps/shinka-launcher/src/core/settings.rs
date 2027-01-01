@@ -3,6 +3,7 @@
 use super::{
     catalog::{Control, ROWS, Section},
     guard::{self, Permit},
+    queue::Queue,
     presets::{self, Preset},
 };
 use anyhow::{Context, Result, ensure};
@@ -18,6 +19,8 @@ use std::{
 pub struct Settings {
     pub root: PathBuf,
     disk: Option<String>,
+    /// What the file has. Differs from `saved` while changes wait for the game to close.
+    file: LmbDoc,
     saved_cfg: LmbConfig,
     saved: LmbDoc,
     cfg: LmbConfig,
@@ -67,6 +70,7 @@ impl Settings {
         Ok(Self {
             root: root.to_owned(),
             disk,
+            file: doc.clone(),
             saved_cfg: cfg.clone(),
             saved: doc.clone(),
             cfg,
@@ -163,6 +167,40 @@ impl Settings {
         self.doc = self.cfg.document();
     }
 
+    pub fn on_disk(&self) -> &LmbDoc {
+        &self.file
+    }
+
+    /// Makes the changes that were kept elsewhere, as edits.
+    pub fn lay(&mut self, queue: &Queue) {
+        self.edit(|cfg| cfg.edit_document(|doc| queue.onto(doc)));
+        self.preset = presets::active(&self.doc);
+    }
+
+    /// Takes the edits as saved, although the file only gets them later.
+    pub fn hold(&mut self) {
+        self.saved_cfg = self.cfg.clone();
+        self.saved = self.doc.clone();
+        self.saved_preset = self.preset;
+    }
+
+    /// How many settings wait for the game to close.
+    pub fn waiting(&self) -> usize {
+        if self.file == self.saved {
+            return 0;
+        }
+        ROWS.iter().filter(|r| r.control != Control::Preset && r.value(&self.file) != r.value(&self.saved)).count().max(1)
+    }
+
+    /// The edits nobody saved yet.
+    pub fn loose(&self) -> Option<Queue> {
+        self.dirty().then(|| Queue::between(&self.saved, &self.doc))
+    }
+
+    pub fn keep_left(&mut self, left: Option<LmbDoc>) {
+        self.left = left;
+    }
+
     fn other_edits(&self) -> bool {
         let rest = |doc: &LmbDoc| {
             let mut doc = doc.clone();
@@ -228,11 +266,6 @@ impl Settings {
 fn guard_known(root: &Path, id: &str) -> Result<()> {
     ensure!(store::snapshots(root)?.iter().any(|s| s == id), "Esta cópia não existe mais");
     Ok(())
-}
-
-pub fn save_with_guard(settings: &mut Settings, writable: bool, summary: &str) -> Result<Option<String>> {
-    let permit = guard::permit(&settings.root, writable)?;
-    settings.save(&permit, summary)
 }
 
 pub fn restore_with_guard(settings: &mut Settings, writable: bool, id: &str) -> Result<()> {

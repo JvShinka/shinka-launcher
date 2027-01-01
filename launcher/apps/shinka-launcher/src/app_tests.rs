@@ -1061,8 +1061,8 @@ fn without_the_files_of_nvidia_dlss_is_explained_and_never_shown_as_ready() {
     b.app.go(Page::Home);
     b.click(Act::Dlss);
     assert_eq!(b.app.dialog, Some(Dialog::Dlss));
-    let page = crate::core::nvidia::page().to_owned();
-    assert_eq!(b.click(Act::Web(page.clone())), Some(Effect::Web(page)));
+    b.draw();
+    assert!(b.app.targets().iter().any(|t| t.act == Act::Lab(LabAct::FetchNow("nvidia".into()))), "one click downloads it");
     b.click(Act::Lab(LabAct::PickPackage("nvidia".into())));
     // What was saved stays, and choosing it again explains instead of pretending.
     assert_eq!(b.app.value(upscaler), "dlss");
@@ -1084,6 +1084,44 @@ fn without_the_files_of_nvidia_dlss_is_explained_and_never_shown_as_ready() {
     b.app.act(Act::Pick(upscaler, "dlss".into()));
     b.app.act(Act::Pick(rr, "on".into()));
     assert_eq!((b.app.value(upscaler).as_str(), &b.app.dialog), ("dlss", &None));
+}
+
+#[test]
+fn instalacao_lists_what_is_missing_and_says_it_before_installing() {
+    let mut b = bench(true);
+    b.app.settle();
+    b.app.machine = Some(Machine::sample());
+    b.app.act(Act::Lab(LabAct::Tab(lab::Tab::Setup)));
+    b.app.settle();
+    assert!(b.app.lab.parts.iter().any(|p| p.id == "nvidia" && p.due()));
+    b.draw();
+    b.click(Act::Lab(LabAct::Install(None)));
+    let Some(Dialog::Confirm { body, act, .. }) = &b.app.dialog else { panic!("{:?}", b.app.dialog) };
+    assert!(body.contains("NVIDIA") && body.contains("fontes oficiais") && body.contains("você aceita"), "{body}");
+    assert_eq!(*act, Act::Lab(LabAct::InstallNow(None)));
+}
+
+#[test]
+fn saving_during_the_match_waits_for_it_to_end_without_a_warning() {
+    let mut b = bench(true);
+    b.app.settle();
+    let row = index("upscaler_mode").unwrap();
+    let to = if b.app.value(row) == "perf" { "quality" } else { "perf" };
+    let file = b.root.join("lmb.toml");
+    let before = fs::read(&file).ok();
+    // Opened by this launcher, which is told when it closes.
+    (b.app.activity, b.app.game) = (vec![Block::Game(1)], true);
+    b.app.set(row, to);
+    b.app.act(Act::Save);
+    b.app.settle();
+    assert_eq!(b.app.dialog, None);
+    assert_eq!((b.app.value(row).as_str(), b.app.waiting), (to, 1));
+    assert_eq!(fs::read(&file).ok(), before, "nothing is written while the game is open");
+    (b.app.activity, b.app.game) = (Vec::new(), false);
+    b.app.deliver();
+    b.app.settle();
+    assert_eq!((b.app.value(row).as_str(), b.app.waiting), (to, 0));
+    assert!(fs::read_to_string(&file).unwrap().contains(to));
 }
 
 #[test]
@@ -1239,7 +1277,7 @@ fn newcomer() -> (Bench, PathBuf, PathBuf) {
 }
 
 #[test]
-fn the_first_start_asks_three_things_and_nothing_else() {
+fn the_first_start_asks_four_things_and_nothing_else() {
     use first::{FirstAct, FirstDone, Stage};
     let (mut b, game, port) = newcomer();
     b.draw();
@@ -1267,16 +1305,57 @@ fn the_first_start_asks_three_things_and_nothing_else() {
     assert_eq!(b.app.first.as_ref().unwrap().saves.as_ref().unwrap().port, "Tequila");
     b.click(Act::First(FirstAct::Saves(None)));
     assert!(b.app.first.as_ref().unwrap().saves.is_none());
+    // Room, engine, where the shaders go, and the ones already in this PC.
+    let old = b.root.with_file_name("outro");
+    fs::create_dir_all(old.join("cache/pipelines")).unwrap();
+    fs::write(old.join("cache/pipelines/created-pipelines.bin"), b"VICPSOS1lista").unwrap();
+    b.app.places = Some(vec![(b.root.parent().unwrap().to_owned(), 1)]);
+    b.click(Act::First(FirstAct::To(Stage::Setup)));
+    b.draw();
+    // As it is until the search ends.
+    let found = b.app.first.as_mut().unwrap().shaders.take();
+    b.app.frame(SPEC, 1.0);
+    assert!(!b.app.targets().iter().any(|t| t.act == Act::First(FirstAct::To(Stage::Graphics))), "espera a procura");
+    b.app.first.as_mut().unwrap().shaders = found;
+    b.draw();
+    let plan = |b: &Bench| b.app.first.as_ref().unwrap().plan(false);
+    assert_eq!((plan(&b).from, plan(&b).place), (Some(old), None));
+    b.click(Act::First(FirstAct::Reuse(false)));
+    assert!(plan(&b).from.is_none() && plan(&b).fresh);
+    b.click(Act::First(FirstAct::Reuse(true)));
+    assert_eq!(b.click(Act::First(FirstAct::PickPlace)), Some(Effect::PickPlace));
+    b.app.act(Act::First(FirstAct::Place(Some(b.root.join("tools")))));
+    b.app.settle();
+    assert!(b.app.first.as_ref().unwrap().place_error.is_some() && plan(&b).place.is_none());
+    let disk = b.root.with_file_name("disco");
+    fs::create_dir_all(&disk).unwrap();
+    b.app.act(Act::First(FirstAct::Place(Some(disk.clone()))));
+    b.app.settle();
+    assert_eq!(plan(&b).place, Some(disk));
+    b.draw();
+    b.click(Act::First(FirstAct::Place(None)));
+    assert_eq!(plan(&b).place, None);
+    b.app.act(Act::First(FirstAct::Native(true)));
+    assert!(b.app.prefs.native);
+    b.app.act(Act::First(FirstAct::Native(false)));
+    b.draw();
     b.click(Act::First(FirstAct::To(Stage::Graphics)));
     assert_eq!(b.app.first.as_ref().unwrap().preset, Preset::SeriesX, "a sugestão para 12 GB");
     b.click(Act::First(FirstAct::Preset(Preset::Ps5Pro)));
     // The stand-in package lacks the makers' libraries: it says so instead of failing later.
+    b.click(Act::First(FirstAct::Settings));
+    b.app.settle();
+    b.draw();
+    assert!(b.app.first.as_ref().unwrap().stay);
+    b.click(Act::First(FirstAct::To(Stage::Graphics)));
+    b.draw();
     b.click(Act::First(FirstAct::Play));
     b.app.settle();
     b.draw();
+    assert!(!b.app.first.as_ref().unwrap().stay);
     let f = b.app.first.as_ref().unwrap();
     assert_eq!((f.stage, f.preset), (Stage::Making, Preset::Ps5Pro));
-    assert!(f.troubles.iter().any(|t| t.needed && t.fetchable()), "{:?}", f.troubles);
+    assert!(f.troubles.iter().any(|t| t.needed && t.chosen()), "{:?}", f.troubles);
     assert!(b.app.preparing.is_none());
     b.app.act(Act::First(FirstAct::Anyway));
     assert!(b.app.preparing.is_none(), "sem as bibliotecas não prepara");
@@ -1374,7 +1453,7 @@ fn the_first_steps_fit_every_window_and_leave_once_prepared() {
     b.app.source = Some(game);
     b.app.first.as_mut().unwrap().game = Some(Ok(Game { need: 1, free: Some(2) }));
     for (w, h, dpi) in [(1024, 680, 1.0), (1564, 980, 1.0), (2560, 1440, 1.5)] {
-        for stage in [Stage::Game, Stage::Saves, Stage::Graphics, Stage::Making] {
+        for stage in [Stage::Game, Stage::Saves, Stage::Setup, Stage::Graphics, Stage::Making] {
             b.app.first.as_mut().unwrap().stage = stage;
             b.app.frame(OutputSpec::new(w, h, 1), dpi);
             assert!(b.app.packet().validate(OutputSpec::new(w, h, 1)).is_ok(), "{stage:?} at {w}x{h}");
@@ -1394,6 +1473,23 @@ fn the_first_steps_fit_every_window_and_leave_once_prepared() {
     b.app.begin_first();
     assert!(b.app.first.is_none());
     assert!(b.app.act(Act::First(FirstAct::Play)).is_none());
+}
+
+#[test]
+fn the_first_steps_can_end_in_the_settings_instead_of_the_game() {
+    use first::{FirstAct, Stage};
+    let (mut b, game, _) = newcomer();
+    b.app.source = Some(game);
+    b.app.first.as_mut().unwrap().stage = Stage::Making;
+    b.app.show_preparing("Preparando texturas", "1 de 2", 1, 2);
+    b.draw();
+    // Changed while it prepares.
+    b.click(Act::First(FirstAct::Stay(true)));
+    fixture::prepared(&b.root);
+    b.app.prepared(Ok(()));
+    b.app.settle();
+    assert!(b.app.first.is_none() && !b.app.autoplay && b.app.pending.is_none());
+    assert_eq!(b.app.page, Page::Settings(Section::Graphics));
 }
 
 #[test]

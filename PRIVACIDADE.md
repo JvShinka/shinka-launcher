@@ -34,16 +34,17 @@ Nas duas respostas continuam guardados neste PC, porque o launcher precisa deles
 
 ## Quando ele usa a internet
 
-Só quando você clica.
+Quando você clica, e em um caso sem clique: para saber qual é o driver mais novo, na primeira vez e ao abrir **Diagnóstico > Instalação**.
 
 | Clique | Para onde vai | O que recebe |
 |---|---|---|
 | Procurar atualizações | `api.github.com` | A lista de versões publicadas |
-| Baixar um componente | `github.com`, `raw.githubusercontent.com` ou `aka.ms` | O arquivo do fabricante, conferido antes de usar |
+| Instalar ou baixar | `github.com`, `api.nuget.org`, `aka.ms` e os sites de driver da NVIDIA, da AMD ou da Intel | O arquivo do fabricante, conferido antes de usar |
+| Ver o driver mais novo (sem clique) | O site do fabricante da sua placa. A NVIDIA recebe o modelo da placa e a versão do Windows, como na página de drivers dela | O número da versão e o endereço do instalador |
 | Abrir uma página oficial | O seu navegador | A página do fabricante |
 | Enviar ao desenvolvedor e Abrir a página | O seu navegador, em `github.com` | Uma página em branco. O Shinka não preenche nem anexa nada |
 
-Como em qualquer acesso à internet, esses sites veem o seu endereço IP e o nome do programa. O Shinka não manda dados do PC, do jogo nem dos seus jogos salvos.
+Como em qualquer acesso à internet, esses sites veem o seu endereço IP e o nome do programa. Fora o modelo da placa e a versão do Windows na consulta à NVIDIA, o Shinka não manda dados do PC, do jogo nem dos seus jogos salvos.
 
 Sem internet, tudo funciona, menos a tabela acima.
 

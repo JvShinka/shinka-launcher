@@ -135,6 +135,25 @@ impl std::fmt::Display for Refused {
 }
 impl std::error::Error for Refused {}
 
+/// A file name of its own for each installation.
+pub fn key(root: &Path) -> String {
+    let path = root.to_string_lossy().trim_start_matches(r"\\?\").replace('/', "\\");
+    let mut name = larp_settings::digest(path.trim_end_matches('\\').to_lowercase().as_bytes());
+    name.truncate(24);
+    name
+}
+
+/// Waits until the game closes, looking now and then.
+pub fn wait_for_game(root: &Path) -> Vec<Block> {
+    loop {
+        let found = activity(root);
+        if !found.iter().any(|b| matches!(b, Block::Game(_))) {
+            return found;
+        }
+        std::thread::sleep(std::time::Duration::from_secs(3));
+    }
+}
+
 pub fn permit(root: &Path, writable: bool) -> Result<Permit> {
     permit_in(&state_dir()?, root, writable)
 }
@@ -146,13 +165,11 @@ pub fn permit_in(state: &Path, root: &Path, writable: bool) -> Result<Permit> {
     }
     let dir = state.join("locks");
     fs::create_dir_all(&dir)?;
-    let key = root.to_string_lossy().trim_start_matches(r"\\?\").replace('/', "\\");
-    let name = larp_settings::digest(key.trim_end_matches('\\').to_lowercase().as_bytes());
     let file = fs::OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(false)
-        .open(dir.join(format!("{}.lock", &name[..24])))
+        .open(dir.join(format!("{}.lock", key(root))))
         .context("Não foi possível criar a trava do Shinka")?;
     if file.try_lock().is_err() {
         return Err(Refused(vec![Block::OtherShinka]).into());

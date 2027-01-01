@@ -17,7 +17,9 @@ use crate::{
         play,
         prefs::{self, Opens, Prefs},
         presets::{self, Preset},
+        queue::{self, Queue},
         shaders::{self, Shaders},
+        speed::Speed,
         settings::{self, Settings},
         tools::{self, Tools},
         update::{self, Update},
@@ -299,6 +301,8 @@ pub enum Effect {
     System(&'static str),
     PickFolder,
     PickShaders,
+    /// The folder for the shaders, in the first steps.
+    PickPlace,
     PickTools,
     PickSource,
     PickSaves,
@@ -400,6 +404,10 @@ enum Done {
     Games(Vec<Seen>),
     Activity(Vec<Block>),
     Saved(Result<Stored>, Purpose),
+    /// Kept for when the game closes, with what the open game may take at once.
+    Queued(Result<Box<Settings>>, Vec<String>, Purpose),
+    /// How many changes wait, and how many of them the open game took.
+    Live(usize, usize),
     Health(Box<Result<HealthReport, String>>, Vec<frontier::Guardrail>),
     Mods(Box<ModInventory>),
     ModChanged(Result<Box<ModInventory>, anyhow::Error>),
@@ -431,21 +439,44 @@ enum Purpose {
     /// Shinka Visual Performance wrote its changes, or took them back.
     Visual(usize),
     VisualUndone(usize),
+    /// The game closed, so what was waiting went in.
+    Waited(usize),
 }
 
 /// A preparation in progress. The worker writes the step, the page reads it.
 pub struct Preparing {
     cancel: Arc<AtomicBool>,
     step: Arc<Mutex<Step>>,
+    speed: Arc<Mutex<Speed>>,
 }
 
 impl Preparing {
     pub fn step(&self) -> Step {
         self.step.lock().map(|s| s.clone()).unwrap_or_default()
     }
+    pub fn speed(&self) -> Speed {
+        self.speed.lock().map(|s| s.clone()).unwrap_or_default()
+    }
     pub fn stopping(&self) -> bool {
         self.cancel.load(Ordering::Relaxed)
     }
+}
+
+/// Measures the disk twice a second for as long as the preparation is on the page.
+fn watch_disk(speed: &Arc<Mutex<Speed>>, root: PathBuf, waker: Waker) {
+    let seen = Arc::downgrade(speed);
+    std::thread::spawn(move || {
+        let mut last = Instant::now();
+        while let Some(speed) = seen.upgrade() {
+            if let Ok(mut s) = speed.lock() {
+                s.add(crate::core::speed::now(), last.elapsed().as_secs_f64(), own::free_space(&root));
+            }
+            last = Instant::now();
+            drop(speed);
+            waker();
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    });
 }
 
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
@@ -478,6 +509,10 @@ pub struct App {
     pub launch: Option<Result<Box<Launch>, String>>,
     pub settings: Option<Settings>,
     pub settings_error: Option<String>,
+    /// Settings saved with the game open, until it closes.
+    pub waiting: usize,
+    /// Edits nobody saved, while the settings are read again after a match.
+    loose: Option<Queue>,
     pub snapshots: Vec<SnapshotInfo>,
     pub activity: Vec<Block>,
     pub near: Vec<PathBuf>,
@@ -562,6 +597,8 @@ pub enum Typing {
 
 const PAGE_FADE: u64 = 1;
 const TOAST: Duration = Duration::from_secs(6);
+/// How long the open game has to answer. An engine that does not listen never will.
+const LIVE_PATIENCE: Duration = Duration::from_secs(if cfg!(test) { 0 } else { 6 });
 
 impl App {
     pub fn new(state: PathBuf, waker: Waker) -> Self {
@@ -598,6 +635,8 @@ impl App {
             launch: None,
             settings: None,
             settings_error: None,
+            waiting: 0,
+            loose: None,
             snapshots: Vec::new(),
             activity: Vec::new(),
             near: Vec::new(),
@@ -703,6 +742,10 @@ impl App {
 
     fn fail(&mut self, what: &str, error: &anyhow::Error) {
         if let Some(refused) = error.downcast_ref::<Refused>() {
+            if let [Block::Game(_)] = refused.0[..] {
+                self.say(Tone::Info, format!("{what}: isso só dá com o jogo fechado."));
+                return;
+            }
             self.log(&format!("{what}: recusado: {refused}"));
             self.dialog = Some(Dialog::Blocked(refused.0.clone()));
         } else {
@@ -737,6 +780,31 @@ impl App {
         let mut out = if self.writable() { Vec::new() } else { vec![Block::Protected] };
         out.extend(self.activity.iter().cloned());
         out
+    }
+
+    /// The same, for the settings: with the game open they wait for it to close, so that stops nothing.
+    pub fn stops(&self) -> Vec<Block> {
+        self.blocks().into_iter().filter(|b| !matches!(b, Block::Game(_))).collect()
+    }
+
+    /// Puts in the file what was saved during the match, once nothing uses the installation.
+    fn deliver(&mut self) {
+        if self.waiting == 0 || self.game || self.writing() || self.busy("install") || !self.blocks().is_empty() {
+            return;
+        }
+        let (Some(root), n) = (self.root.clone(), self.waiting) else { return };
+        let state = self.state.clone();
+        self.spawn("save", move || {
+            let result = guard::permit(&root, true).and_then(|permit| {
+                let (s, id) = match queue::flush(&state, &root, &permit)? {
+                    Some(done) => done,
+                    // The supervisor of the match was faster.
+                    None => (Settings::load(&root)?, None),
+                };
+                Ok((Box::new(s), id, store::list_snapshots(&root).unwrap_or_default()))
+            });
+            Done::Saved(result, Purpose::Waited(n))
+        });
     }
 
     fn detect(&mut self) {
@@ -924,7 +992,18 @@ impl App {
                 self.snapshots = snapshots;
                 self.lost = lost;
                 match settings {
-                    Ok(s) => {
+                    Ok(mut s) => {
+                        if let Some(queue) = queue::read(&self.state, &s.root) {
+                            s.lay(&queue);
+                            s.hold();
+                        }
+                        let before = std::mem::replace(&mut self.waiting, s.waiting());
+                        if before > 0 && self.waiting == 0 {
+                            self.say(Tone::Good, format!("{} no arquivo. Valem na próxima partida.", plural(before, "mudança guardada entrou", "mudanças guardadas entraram")));
+                        }
+                        if let Some(loose) = self.loose.take() {
+                            s.lay(&loose);
+                        }
                         self.settings = Some(*s);
                         self.settings_error = None;
                     }
@@ -935,8 +1014,52 @@ impl App {
                 }
                 self.replan();
                 self.enter();
+                self.deliver();
             }
-            Done::Activity(blocks) => self.activity = blocks,
+            Done::Activity(blocks) => {
+                self.activity = blocks;
+                self.deliver();
+            }
+            Done::Queued(result, lines, purpose) => match result {
+                Ok(mut settings) => {
+                    self.quick = false;
+                    if let Some(personal) = settings.take_left() {
+                        self.prefs.set_personal(&settings.root, personal.to_toml());
+                        self.store_prefs();
+                    }
+                    self.waiting = settings.waiting();
+                    self.settings = Some(*settings);
+                    self.launch = None;
+                    self.applied = None;
+                    if let Purpose::Profile(profile, count) = purpose {
+                        self.applied = Some(Applied { profile, count, backup: None });
+                    } else if matches!(purpose, Purpose::VisualUndone(_)) {
+                        self.prefs.trial = None;
+                        self.store_prefs();
+                    }
+                    let (state, n) = (self.state.clone(), self.waiting);
+                    self.spawn("live", move || Done::Live(n, queue::send(&state, &lines, LIVE_PATIENCE)));
+                    if let (false, Some(root)) = (self.game, self.root.clone()) {
+                        // Another window or an earlier launcher opened the game, so nobody tells when it closes.
+                        self.spawn("game-wait", move || Done::Activity(guard::wait_for_game(&root)));
+                    }
+                    self.replan();
+                }
+                Err(e) => {
+                    self.quick = false;
+                    if matches!(purpose, Purpose::Visual(_)) {
+                        self.prefs.trial = self.lab.trial_before.take();
+                        self.store_prefs();
+                    }
+                    self.fail("Nada foi salvo", &e);
+                }
+            },
+            Done::Live(..) if self.waiting == 0 => {}
+            Done::Live(n, 0) => self.say(Tone::Good, format!("{}. O Shinka aplica quando o jogo fechar.", plural(n, "mudança salva", "mudanças salvas"))),
+            Done::Live(n, now) if now >= n => self.say(Tone::Good, format!("{} e já valendo no jogo.", plural(n, "mudança salva", "mudanças salvas"))),
+            Done::Live(n, now) => {
+                self.say(Tone::Good, format!("{}: {now} já valendo no jogo, o resto quando ele fechar.", plural(n, "mudança salva", "mudanças salvas")));
+            }
             Done::Near(paths) => {
                 self.near = paths;
                 // Another installation may already know where the game is.
@@ -968,6 +1091,12 @@ impl App {
             Done::Saved(result, purpose) => match result {
                 Ok((mut settings, backup, snapshots)) => {
                     self.quick = false;
+                    if matches!(purpose, Purpose::Waited(_))
+                        && let Some(loose) = self.settings.as_ref().and_then(Settings::loose)
+                    {
+                        settings.lay(&loose);
+                    }
+                    self.waiting = 0;
                     if let Some(personal) = settings.take_left() {
                         self.prefs.set_personal(&settings.root, personal.to_toml());
                         self.store_prefs();
@@ -986,6 +1115,7 @@ impl App {
                             self.say(Tone::Good, format!("{} de volta.", plural(n, "configuração anterior", "configurações anteriores")));
                         }
                         Purpose::Edit(n) => self.say(Tone::Good, plural(n, "mudança salva", "mudanças salvas")),
+                        Purpose::Waited(n) => self.say(Tone::Good, format!("{} no arquivo. Valem na próxima partida.", plural(n, "mudança guardada entrou", "mudanças guardadas entraram"))),
                         Purpose::Restore => self.say(Tone::Good, "Configurações restauradas."),
                         // The card shows its name. A notice would cover it.
                         Purpose::Quick => self.log("Predefinição trocada na página inicial."),
@@ -1057,6 +1187,7 @@ impl App {
                     _ => Phase::Idle,
                 };
                 self.match_ended();
+                self.loose = self.settings.as_ref().and_then(Settings::loose);
                 let detail = play::last_line(&self.state).map(|l| install::known_refusal(&l).unwrap_or(l)).unwrap_or_default();
                 match result {
                     _ if ended == Phase::Cancelled => self.say(Tone::Info, "Início cancelado. O jogo não foi aberto."),
@@ -1106,9 +1237,7 @@ impl App {
 
     /// The tip that comes with the top preset.
     fn tip(&mut self) {
-        let ready = self.root.as_ref().is_some_and(|r| {
-            ["", "fp8", "fp16"].iter().any(|d| r.join("bin/dlssnr").join(d).join("nvngx_dlssnr.dll").is_file())
-        });
+        let ready = self.root.as_deref().is_some_and(crate::core::setup::neural);
         self.dialog = Some(Dialog::Neural { ready });
     }
 
@@ -1187,9 +1316,14 @@ impl App {
 
     fn save(&mut self, summary: String, purpose: Purpose) {
         let Some(mut s) = self.settings.clone() else { return };
-        let writable = self.writable();
+        let (state, writable, playing) = (self.state.clone(), self.writable(), self.game_open());
         self.spawn("save", move || {
-            let result = settings::save_with_guard(&mut s, writable, &summary)
+            if writable && (playing || guard::activity(&s.root).iter().any(|b| matches!(b, Block::Game(_)))) {
+                let lines = queue::live_lines(&s.changes());
+                return Done::Queued(queue::keep(&state, &mut s).map(|()| Box::new(s)), lines, purpose);
+            }
+            let result = guard::permit(&s.root, writable)
+                .and_then(|permit| queue::save(&state, &mut s, &permit, &summary))
                 .map(|id| (Box::new(s.clone()), id, store::list_snapshots(&s.root).unwrap_or_default()));
             Done::Saved(result, purpose)
         });
@@ -1204,7 +1338,7 @@ impl App {
         if value == self.value(row) {
             return;
         }
-        let blocks = self.blocks();
+        let blocks = self.stops();
         if !blocks.is_empty() {
             self.dialog = Some(Dialog::Blocked(blocks));
             return;
@@ -1260,7 +1394,7 @@ impl App {
             Act::Health => self.dialog = Some(Dialog::Health),
             Act::Fix(Fix::System(name)) => return Some(Effect::System(name)),
             Act::Fix(Fix::Set(key, value)) if !locked => {
-                let blocks = self.blocks();
+                let blocks = self.stops();
                 if !blocks.is_empty() {
                     self.dialog = Some(Dialog::Blocked(blocks));
                 } else if self.settings.as_ref().is_some_and(Settings::dirty) {
@@ -1676,7 +1810,7 @@ impl App {
     fn apply(&mut self) {
         let Some(plan) = &self.plan else { return };
         let chosen: Vec<_> = plan.proposals.iter().filter(|p| p.selected).cloned().collect();
-        let blocks = self.blocks();
+        let blocks = self.stops();
         if !blocks.is_empty() {
             self.dialog = Some(Dialog::Blocked(blocks));
             return;
@@ -1781,9 +1915,11 @@ impl App {
         // The first steps ask everything themselves. Only finished textures are reused without a question.
         let bring = if first.is_some() { Bring { textures: true, settings: false, saves: false } } else { self.bring };
         let graphics = first.and_then(|f| Some((f.preset, Box::new(self.machine.clone()?))));
-        let job = Job { source, from, bring, graphics, saves: first.and_then(|f| f.saves.as_ref()).map(|s| s.path.clone()) };
+        let job = Job { source, from, bring, graphics, saves: first.and_then(|f| f.saves.as_ref()).map(|s| s.path.clone()), shaders: first.map(|f| f.plan(self.prefs.native)) };
         let (cancel, step) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(Step::default())));
-        self.preparing = Some(Preparing { cancel: cancel.clone(), step: step.clone() });
+        let speed = Arc::new(Mutex::new(Speed::default()));
+        watch_disk(&speed, own.root.clone(), self.waker.clone());
+        self.preparing = Some(Preparing { cancel: cancel.clone(), step: step.clone(), speed });
         self.prepare_error = None;
         self.log(&format!("Preparando {} a partir de {}", own.root.display(), job.source.display()));
         let waker = self.waker.clone();
@@ -1809,8 +1945,15 @@ impl App {
 
     /// A preparation that only exists in a picture.
     pub fn show_preparing(&mut self, title: &str, detail: &str, done: u64, total: u64) {
-        let step = Step { title: title.into(), detail: detail.into(), done, total };
-        self.preparing = Some(Preparing { cancel: Arc::default(), step: Arc::new(Mutex::new(step)) });
+        const GB: u64 = 1 << 30;
+        let step = Step { title: title.into(), detail: detail.into(), done, total, moved: 24 * GB, whole: 65 * GB };
+        let (mut speed, mut io) = (Speed::default(), crate::core::speed::Io::default());
+        for i in 0..50u64 {
+            speed.add(io, 0.5, Some(241 * GB));
+            io.read += (180 + 60 * (i % 7)) << 20;
+            io.written += (520 + 45 * (i % 5)) << 20;
+        }
+        self.preparing = Some(Preparing { cancel: Arc::default(), step: Arc::new(Mutex::new(step)), speed: Arc::new(Mutex::new(speed)) });
     }
 
     fn prepared(&mut self, result: Result<()>) {
@@ -1819,9 +1962,15 @@ impl App {
         match result {
             Ok(()) => {
                 if let Some(own) = self.own.clone() {
-                    self.autoplay = self.first.take().is_some();
+                    let stay = self.first.take().map(|f| f.stay);
+                    self.autoplay = stay == Some(false);
                     self.open_install(own.root);
-                    self.say(Tone::Good, "Pasta do Shinka pronta. O jogo agora abre por ela.");
+                    if stay == Some(true) {
+                        self.go(Page::Settings(Section::Graphics));
+                        self.say(Tone::Good, "Pasta do Shinka pronta. Ajuste o que quiser e inicie o jogo quando preferir.");
+                    } else {
+                        self.say(Tone::Good, "Pasta do Shinka pronta. O jogo agora abre por ela.");
+                    }
                 }
             }
             Err(e) if e.chain().any(|c| c.is::<SetupCancelled>()) => {

@@ -37,9 +37,14 @@ fn color(v: Verdict) -> Rgba {
 }
 
 pub fn draw(app: &App, c: &mut Canvas, a: Rect) -> f32 {
+    // Its own page: only what is going to be installed.
+    if app.lab.tab == Tab::Setup {
+        return super::setup::page(app, c, a);
+    }
     let mut y = a.y + status(app, c, a);
     y += match app.lab.tab {
         Tab::Pc => pc(app, c, Rect::new(a.x, y, a.w, 0.0)),
+        Tab::Setup => 0.0,
         Tab::Tech => techs(app, c, Rect::new(a.x, y, a.w, 0.0)),
         Tab::Components => components(app, c, Rect::new(a.x, y, a.w, 0.0)),
         Tab::Speed => speed(app, c, Rect::new(a.x, y, a.w, 0.0)),

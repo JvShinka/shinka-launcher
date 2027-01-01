@@ -993,7 +993,7 @@ impl View {
                 let hwnd = self.surface.hwnd;
                 let _ = ShowWindow(hwnd, if IsZoomed(hwnd).as_bool() { SW_RESTORE } else { SW_MAXIMIZE });
             },
-            Effect::PickFolder | Effect::PickShaders | Effect::PickTools | Effect::PickSource | Effect::PickSaves | Effect::PickCover | Effect::PickPackage(_) => {}
+            Effect::PickFolder | Effect::PickShaders | Effect::PickPlace | Effect::PickTools | Effect::PickSource | Effect::PickSaves | Effect::PickCover | Effect::PickPackage(_) => {}
         }
         false
     }
@@ -1151,10 +1151,11 @@ fn events() -> Result<Option<PathBuf>> {
                 }
                 Event::Changed => None,
             };
-            if let Some(kind @ (Effect::PickFolder | Effect::PickShaders | Effect::PickTools | Effect::PickSource | Effect::PickSaves | Effect::PickCover | Effect::PickPackage(_))) = effect {
+            if let Some(kind @ (Effect::PickFolder | Effect::PickShaders | Effect::PickPlace | Effect::PickTools | Effect::PickSource | Effect::PickSaves | Effect::PickCover | Effect::PickPackage(_))) = effect {
                 let title = match kind {
                     Effect::PickTools => w!("Escolha a pasta das ferramentas"),
-                    Effect::PickShaders => w!("Escolha para onde levar os shaders (pode ser em outro disco)"),
+                    Effect::PickShaders | Effect::PickPlace => w!("Escolha para onde levar os shaders (pode ser em outro disco)"),
+                    Effect::PickPackage(ref id) if id == crate::core::setup::NEURAL => w!("Escolha a pasta onde está o nvngx_dlssnr.dll"),
                     Effect::PickPackage(_) => w!("Escolha a pasta onde está o pacote oficial"),
                     Effect::PickSource => w!("Escolha a pasta do jogo de origem (a que tem o executável e os arquivos .rpf)"),
                     Effect::PickSaves => w!("Escolha a pasta do outro port, ou a pasta com os jogos salvos dele"),
@@ -1172,6 +1173,7 @@ fn events() -> Result<Option<PathBuf>> {
                             Effect::PickSaves => Act::First(crate::app::first::FirstAct::UseSaves(path)),
                             Effect::PickCover => Act::UseCover(path),
                             Effect::PickShaders => Act::MoveShaders(path),
+                            Effect::PickPlace => Act::First(crate::app::first::FirstAct::Place(Some(path))),
                             Effect::PickPackage(id) => Act::Lab(crate::app::lab::LabAct::UsePackage(id, path)),
                             _ => Act::Use(path),
                         });

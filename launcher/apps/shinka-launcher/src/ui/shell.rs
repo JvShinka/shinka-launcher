@@ -131,7 +131,11 @@ fn header(app: &App, c: &mut Canvas) {
     // The crystal itself is in the backdrop, at `LOGO`.
     icons::wordmark(c, LOGO.right() + 15.0, 33.0, 14.0, TEXT, skin::accent());
     let (name, tint) = state(app);
-    widgets::badge(c, LOGO.right() + 14.0, 56.0, &format!("{name}  •  v{}", crate::core::VERSION), tint);
+    let mut words = format!("{name}  •  v{}", crate::core::VERSION);
+    if app.waiting > 0 {
+        words += &format!("  •  {} NA FILA", app.waiting);
+    }
+    widgets::badge(c, LOGO.right() + 14.0, 56.0, &words, tint);
 
     let mut x = c.w;
     let size = if app.maximized { icons::RESTORE } else { icons::MAXIMIZE };
@@ -362,7 +366,11 @@ fn pending(app: &App, c: &mut Canvas) {
     c.outline(r, GOLD.alpha(0.5), 1.0, skin::r_card() + 2.0);
     lamp(c, r.x + 24.0, r.y + 27.0, 4.0, GOLD);
     let n = app.settings.as_ref().map_or(0, |s| s.changes().len()).max(1);
-    c.text(&plural(n, "mudança não salva", "mudanças não salvas"), r.x + 42.0, r.y + 16.0, LABEL, TEXT);
+    let mut text = plural(n, "mudança não salva", "mudanças não salvas");
+    if app.game_open() {
+        text += "  •  o que der muda na hora, o resto quando o jogo fechar";
+    }
+    c.text(&text, r.x + 42.0, r.y + 16.0, LABEL, TEXT);
     let w = button_width(c, "Salvando…", false).max(120.0);
     let save = Rect::new(r.right() - 9.0 - w, r.y + 8.0, w, 38.0);
     if app.writing() {
@@ -429,14 +437,13 @@ fn message(app: &App, c: &mut Canvas, dialog: &Dialog, open: f32, live: bool) {
             vec![(yes, Look::Primary, act.clone()), ("Cancelar", Look::Quiet, Act::Close)],
         ),
         Dialog::Dlss => (
-            "O DLSS é baixado no site da NVIDIA".into(),
+            "Baixar o DLSS".into(),
             vec![
-                ("1. Baixe o pacote oficial".into(), format!("Na página da NVIDIA, leia a licença dela e baixe {} (263 MB).", nvidia::PACKAGE), skin::bright()),
-                ("2. Traga para o Shinka".into(), "Clique em Já baixei e escolha a pasta onde o arquivo ficou. Não precisa extrair. O Shinka confere cada arquivo e põe no lugar certo, bin\\streamline.".into(), skin::bright()),
-                (String::new(), if app.nvidia.dlss { "Os arquivos já estão nesta pasta do Shinka.".into() } else { "Ele não vem no Shinka. Sem ele o jogo abre do mesmo jeito, com FSR.".into() }, SOFT),
+                (String::new(), if app.nvidia.dlss { "Os arquivos já estão nesta pasta do Shinka.".into() } else { "O Shinka baixa direto da NVIDIA (263 MB), confere e instala sozinho. Vêm juntos o Ray Reconstruction, o Frame Generation e o Reflex.".into() }, SOFT),
+                (String::new(), "Ao baixar, você aceita a licença NVIDIA RTX SDKs License.".into(), MUTED),
             ],
             vec![
-                ("Abrir a página", Look::Primary, Act::Web(nvidia::page().into())),
+                ("Baixar agora", Look::Primary, Act::Lab(crate::app::lab::LabAct::FetchNow(nvidia::ID.into()))),
                 ("Já baixei", Look::Quiet, Act::Lab(crate::app::lab::LabAct::PickPackage(nvidia::ID.into()))),
                 ("Fechar", Look::Quiet, Act::Close),
             ],
@@ -446,14 +453,14 @@ fn message(app: &App, c: &mut Canvas, dialog: &Dialog, open: f32, live: bool) {
             {
                 let mut v = vec![(String::new(), "Ele refaz luz e materiais com IA para um visual mais realista. Essa opção pode perder bastante desempenho.".into(), SOFT)];
                 if !ready {
-                    v.push(("Falta um arquivo da NVIDIA".into(), "O nvngx_dlssnr.dll não está na pasta do Shinka. Sem ele, o jogo abre normalmente e ignora esta opção.".into(), GOLD_HI));
+                    v.push(("Falta um arquivo da NVIDIA".into(), "A NVIDIA não publica o nvngx_dlssnr.dll para download. Se você já tem, o Shinka confere e põe no lugar. Sem ele, o jogo abre normalmente e ignora esta opção.".into(), GOLD_HI));
                 }
                 v
             },
             if *ready {
                 vec![("Ativar DLSS 5", Look::Primary, Act::Neural), ("Agora não", Look::Quiet, Act::Close)]
             } else {
-                vec![("Entendi", Look::Primary, Act::Close), ("Ativar mesmo assim", Look::Quiet, Act::Neural)]
+                vec![("Já tenho o arquivo", Look::Primary, Act::Lab(crate::app::lab::LabAct::PickPackage(crate::core::setup::NEURAL.into()))), ("Ativar mesmo assim", Look::Quiet, Act::Neural), ("Fechar", Look::Quiet, Act::Close)]
             },
         ),
         // Two equal buttons: neither answer is pushed.

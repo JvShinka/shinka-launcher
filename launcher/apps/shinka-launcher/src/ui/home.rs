@@ -509,7 +509,10 @@ fn notices(app: &App) -> Vec<Notice> {
         }
     }
     if app.lacks_dlss() && !app.prefs.ignored.contains(&check_id(NO_DLSS)) && index("upscaler").is_some_and(|i| app.value(i) == "dlss") {
-        add(Tint::Advice, NO_DLSS, "Ele é baixado no site da NVIDIA. Até lá, o jogo usa FSR.", Some(("Como baixar", Act::Dlss)));
+        match app.fetching() {
+            Some(now) => add(Tint::Advice, "Baixando o DLSS", &now, None),
+            None => add(Tint::Advice, NO_DLSS, "O Shinka baixa direto da NVIDIA. Até lá, o jogo usa FSR.", Some(("Baixar agora", Act::Dlss))),
+        }
     }
     if app.root.is_none() && app.own.is_some() {
         add(Tint::Advice, "Jogo ainda não preparado", "O Shinka procura a pasta do jogo e prepara tudo uma vez.", Some(("Preparar o jogo", Act::Begin)));

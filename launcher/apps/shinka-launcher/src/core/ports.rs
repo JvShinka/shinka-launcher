@@ -39,7 +39,7 @@ const NAMES: [(&str, &str); 11] = [
 pub(super) const SKIP: [&str; 9] = ["windows", "programdata", "program files", "program files (x86)", "recovery", "system volume information", "node_modules", "perflogs", "msocache"];
 const PATIENCE: Duration = Duration::from_secs(10);
 
-fn port(holder: &Path) -> String {
+pub(super) fn port(holder: &Path) -> String {
     let last = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     // The closest folder with a known name says it: "app.tequila.launcher/data".
     for dir in holder.ancestors().take(3) {
@@ -107,6 +107,11 @@ pub(super) fn drives() -> Vec<PathBuf> {
 
 /// Every folder with saved games in the places where ports live, the newest first.
 pub fn search(own: &Path, game: Option<&Path>) -> Vec<Found> {
+    search_in(own, usual(own, game))
+}
+
+/// The places where ports live, the likeliest first.
+pub fn usual(own: &Path, game: Option<&Path>) -> Vec<(PathBuf, u8)> {
     let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
     let mut places: Vec<(PathBuf, u8)> = ["LOCALAPPDATA", "APPDATA"].into_iter().filter_map(var).map(|p| (p, 2)).collect();
     places.extend([own.parent(), game.and_then(Path::parent), game].into_iter().flatten().map(|p| (p.to_owned(), 2)));
@@ -114,12 +119,20 @@ pub fn search(own: &Path, game: Option<&Path>) -> Vec<Found> {
         places.extend(["Desktop", "Documents", "Downloads", "Saved Games"].map(|d| (home.join(d), 2)));
     }
     places.extend(drives().into_iter().map(|d| (d, 3)));
-    search_in(own, places)
+    places
 }
 
 fn search_in(own: &Path, places: Vec<(PathBuf, u8)>) -> Vec<Found> {
+    let (mut seen, mut out) = (HashSet::new(), Vec::new());
+    walk(own, places, &mut |dir| probe(dir, &mut seen, &mut out));
+    out.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.path.cmp(&b.path)));
+    out
+}
+
+/// Visits the folders of these places for a few seconds, without Shinka's own and the ones of Windows.
+pub(super) fn walk(own: &Path, places: Vec<(PathBuf, u8)>, visit: &mut dyn FnMut(&Path)) {
     let end = Instant::now() + PATIENCE;
-    let (mut seen, mut out, mut walked) = (HashSet::new(), Vec::new(), HashSet::new());
+    let mut walked = HashSet::new();
     for (place, depth) in places {
         let mut level = vec![place];
         for step in 0..=depth {
@@ -131,7 +144,7 @@ fn search_in(own: &Path, places: Vec<(PathBuf, u8)>) -> Vec<Found> {
                 if same(&dir, own) {
                     continue;
                 }
-                probe(&dir, &mut seen, &mut out);
+                visit(&dir);
                 if step < depth && walked.insert((dir.clone(), depth - step)) {
                     next.extend(folders(&dir).filter(|d| {
                         let name = d.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
@@ -142,8 +155,6 @@ fn search_in(own: &Path, places: Vec<(PathBuf, u8)>) -> Vec<Found> {
             level = next;
         }
     }
-    out.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.path.cmp(&b.path)));
-    out
 }
 
 /// Whether a folder the user chose has saved games in a layout the copy understands.

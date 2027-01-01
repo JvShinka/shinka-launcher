@@ -401,8 +401,11 @@ fn settings(app: &App, c: &mut Canvas, a: Rect, popup: &mut Popup) -> f32 {
     if app.lacks_dlss() && rows.iter().any(|&i| ROWS[i].key() == "upscaler" || (ROWS[i].section, ROWS[i].topic) == (Section::Graphics, Topic::Nvidia)) {
         y += section(c, a, y, Tint::Advice, |c, a| {
             c.text("Falta baixar o DLSS", a.x, a.y, LABEL, GOLD_HI);
-            let h = 26.0 + c.wrap("Ele não vem no Shinka: cada pessoa baixa no site da NVIDIA. Até lá o jogo usa FSR, e o Ray Reconstruction e os quadros criados pelo DLSS ficam parados.", a.x, a.y + 26.0, a.w, BODY, SOFT) + 10.0;
-            link(c, "Como baixar", a.x, a.y + h, Act::Dlss);
+            if let Some(now) = app.fetching() {
+                return 26.0 + c.wrap(&now, a.x, a.y + 26.0, a.w, BODY, SOFT);
+            }
+            let h = 26.0 + c.wrap("O Shinka baixa direto da NVIDIA e instala sozinho. Até lá, o jogo usa FSR.", a.x, a.y + 26.0, a.w, BODY, SOFT) + 10.0;
+            link(c, "Baixar agora", a.x, a.y + h, Act::Dlss);
             h + 26.0
         });
     }
@@ -797,6 +800,10 @@ fn own_section(app: &App, c: &mut Canvas, a: Rect, y: f32) -> f32 {
         meter(c, bar, share);
         h += 18.0;
         c.fit(&step.detail, a.x, y + h, w, SMALL, SOFT);
+        h += 22.0;
+        let speed = p.speed();
+        let [read, write] = speed.rate().map(crate::core::speed::words);
+        c.fit(&format!("{}. Leitura {read}, escrita {write}. {} escritos até agora.", speed.doing(), crate::core::shaders::size(speed.written())), a.x, y + h, w, SMALL, SOFT);
         h += 32.0;
         button_row(c, a.x, y + h, &[("Parar", Look::Quiet, Act::StopPrepare)]);
         h += 38.0;

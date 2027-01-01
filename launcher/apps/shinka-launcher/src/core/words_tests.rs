@@ -36,6 +36,7 @@ fn no_page_shows_a_name_from_inside_the_project() {
         ("ui/first.rs", include_str!("../ui/first.rs")),
         ("ui/home.rs", include_str!("../ui/home.rs")),
         ("ui/lab.rs", include_str!("../ui/lab.rs")),
+        ("ui/setup.rs", include_str!("../ui/setup.rs")),
         ("ui/pages.rs", include_str!("../ui/pages.rs")),
         ("ui/style.rs", include_str!("../ui/style.rs")),
     ];

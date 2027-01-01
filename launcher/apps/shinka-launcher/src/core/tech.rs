@@ -219,7 +219,7 @@ fn judge(r: &Rule, card: Option<&Card>, files: &[Seen], asked: &Asked, seen: &Se
         return out(NotApplicable, format!("Só funciona em placas {}. A sua é {}.", r.vendor, c.name));
     }
     match &file {
-        Some(FileState::Absent) => return out(FileMissing, if r.component == super::nvidia::ID { "Não vem no Shinka: baixe da NVIDIA pela aba Componentes." } else { "Veja a aba Componentes para trazer os arquivos oficiais." }.into()),
+        Some(FileState::Absent) => return out(FileMissing, if r.component == super::nvidia::ID { "Falta baixar. O Shinka faz isso na aba Instalação." } else { "Veja a aba Componentes para trazer os arquivos oficiais." }.into()),
         Some(FileState::Altered(why)) => return out(Failed, format!("O arquivo não é o do fabricante: {why}.")),
         _ => {}
     }

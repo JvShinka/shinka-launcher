@@ -2,6 +2,19 @@
 
 As versões seguem o formato maior.menor.correção. O launcher, o motor e o formato das configurações têm números próprios: veja [docs/VERSOES.md](docs/VERSOES.md).
 
+## 1.6.0
+
+### Novo
+- **Primeira vez mais completa**: uma etapa nova mostra o espaço livre, quanto o jogo e os shaders vão ocupar e quanto vai sobrar. Nela também dá para escolher o motor e a pasta dos shaders (a do Shinka é o padrão).
+- **Reaproveita shaders que já estão no PC**: o Shinka procura, diz se achou e deixa escolher entre reaproveitar e refazer. A outra instalação só é lida.
+- **Jogar ou ir para as configurações**: depois da predefinição, a preparação pode terminar no jogo ou direto no launcher.
+- **Velocidade do disco na preparação**: mostra se está lendo ou escrevendo, a velocidade de cada um, quantos GB já escreveu e quanto falta. Nos downloads, a velocidade e o que falta.
+- **Instala sozinho o que falta**: a aba Instalação, em Diagnóstico, e a primeira vez mostram só o que precisa entrar ou atualizar: DLSS com Frame Generation, DirectX, Visual C++ e o driver da NVIDIA ou da AMD. Um clique baixa da fonte oficial, confere e instala. Em RTX 20 e 30, entra também o desbloqueio de terceiros do Frame Generation.
+- **DLSS 5 com o seu arquivo**: a NVIDIA não publica o arquivo para download. Quem já tem escolhe a pasta, e o Shinka confere a assinatura da NVIDIA e põe no lugar.
+- **Downloads mais rápidos**: arquivos grandes vêm em várias conexões e continuam de onde pararam se uma cair.
+- **Salvar com o jogo aberto**: no motor normal, o que dá para mudar na hora muda na hora. O resto fica na fila e entra quando o jogo fecha.
+- **Tela Montando shaders nova**, com as cores do pôr do sol na barra.
+
 ## 1.5.0
 
 ### Novo

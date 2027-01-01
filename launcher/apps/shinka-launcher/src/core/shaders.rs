@@ -12,6 +12,9 @@ use std::{
 /// The folder made inside the one the person chooses.
 pub const FOLDER: &str = "Shinka-shaders";
 
+/// How much the shaders of one engine can take after the first matches.
+pub const ROOM: u64 = 6 << 30;
+
 /// Where each cache lives in the installation, and its name after a move.
 const PLACES: [(&str, &str); 3] = [("cache", "cache"), ("cache-nvidia", "cache-nvidia"), ("nativo/cache", "nativo-cache")];
 
@@ -245,20 +248,64 @@ fn carry(real: &Path, new: &Path, settle: impl FnOnce() -> Result<()>) -> Result
     remove(&old)
 }
 
+/// The folder the shaders would have inside `picked`, once it is known to serve.
+pub fn place(root: &Path, picked: &Path) -> Result<PathBuf> {
+    let at = fs::canonicalize(picked).with_context(|| format!("{} não está acessível", picked.display()))?;
+    let at = PathBuf::from(at.to_string_lossy().trim_start_matches(r"\\?\"));
+    ensure!(fixed_disk(&at), "Escolha uma pasta em um disco interno deste PC. Rede e pen drive não servem.");
+    let home = fs::canonicalize(root)?;
+    ensure!(!fs::canonicalize(&at)?.starts_with(&home), "Escolha uma pasta fora da pasta do Shinka. Para deixar nela, use a opção padrão.");
+    let dest = at.join(FOLDER);
+    for (at, name) in PLACES {
+        let (link, new) = (root.join(at), dest.join(name));
+        let ours = is_link(&link) && fs::read_link(&link).is_ok_and(|to| super::prefs::same(&to, &new));
+        ensure!(ours || fs::symlink_metadata(&new).is_err(), "{} já existe. Escolha outra pasta.", new.display());
+    }
+    Ok(dest)
+}
+
+/// What the first steps decided about the shaders, done before anything is prepared.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Plan {
+    /// The folder that receives them. None: Shinka's own.
+    pub place: Option<PathBuf>,
+    /// The installation that lends the ones it has.
+    pub from: Option<PathBuf>,
+    /// Makes again the ones Shinka already has.
+    pub fresh: bool,
+}
+
+/// Puts the caches where the person wants. Doing it twice changes nothing.
+pub fn settle(root: &Path, plan: &Plan) -> Result<()> {
+    if look(root).lost {
+        clear(root, false)?;
+    } else if plan.fresh {
+        clear(root, true)?;
+    }
+    match &plan.place {
+        Some(to) => {
+            for (at, _) in PLACES {
+                if !at.starts_with("nativo") || super::native::available(root) {
+                    fs::create_dir_all(root.join(at))?;
+                }
+            }
+            relocate(root, Some(to))?;
+        }
+        None if look(root).moved.is_some() => {
+            relocate(root, None)?;
+        }
+        None => {}
+    }
+    Ok(())
+}
+
 /// Moves every cache to `picked`, or back to the installation with `None`. Returns where they are now.
 pub fn relocate(root: &Path, picked: Option<&Path>) -> Result<PathBuf> {
     ready(root)?;
     let now = look(root);
     ensure!(!now.lost, "A pasta para onde os shaders foram não está acessível. Ligue o disco e tente de novo.");
     let dest = match picked {
-        Some(p) => {
-            let at = fs::canonicalize(p).with_context(|| format!("{} não está acessível", p.display()))?;
-            let at = PathBuf::from(at.to_string_lossy().trim_start_matches(r"\\?\"));
-            ensure!(fixed_disk(&at), "Escolha uma pasta em um disco interno deste PC. Rede e pen drive não servem.");
-            let home = fs::canonicalize(root)?;
-            ensure!(!fs::canonicalize(&at)?.starts_with(&home), "Escolha uma pasta fora da pasta do Shinka. Para trazer de volta, use Voltar para a pasta do Shinka.");
-            at.join(FOLDER)
-        }
+        Some(p) => place(root, p)?,
         None => root.to_owned(),
     };
     let real = |link: &Path| if is_link(link) { fs::read_link(link).unwrap_or_else(|_| link.to_owned()) } else { link.to_owned() };
@@ -269,9 +316,6 @@ pub fn relocate(root: &Path, picked: Option<&Path>) -> Result<PathBuf> {
         // Nothing there, or already in its place.
         (link.is_dir() && !super::prefs::same(&from, &new)).then_some((link, from, new))
     }).collect();
-    for (link, _, new) in &moves {
-        ensure!(new == link || fs::symlink_metadata(new).is_err(), "{} já existe. Escolha outra pasta.", new.display());
-    }
     let need: u64 = moves.iter().map(|(_, from, _)| weight(from)).sum();
     let disk = if picked.is_some() { dest.parent().unwrap_or(&dest) } else { root };
     if let Some(free) = own::free_space(disk) {
@@ -360,6 +404,34 @@ mod tests {
         assert!(!a.join(FOLDER).exists());
         relocate(&root, None).unwrap();
         assert!(!is_link(&root.join("cache")) && look(&root) == before && !b.join(FOLDER).exists());
+    }
+
+    #[test]
+    fn a_new_installation_gets_its_place_before_any_shader_exists() {
+        let d = tempfile::tempdir().unwrap();
+        let (root, a, b) = (d.path().join("jogo"), d.path().join("a"), d.path().join("b"));
+        for (p, name) in [(&root, own::PACKAGE), (&root, "nativo/ShinkaNativo.exe"), (&a, "x"), (&b, "x")] {
+            fs::create_dir_all(p.join(name).parent().unwrap()).unwrap();
+            fs::write(p.join(name), "x").unwrap();
+        }
+        let to = |place: Option<&PathBuf>| Plan { place: place.cloned(), ..Plan::default() };
+        settle(&root, &to(None)).unwrap();
+        assert!(!root.join("cache").exists());
+        // Twice: a preparation that stopped starts again with the same answers.
+        for _ in 0..2 {
+            settle(&root, &to(Some(&a))).unwrap();
+            fs::write(root.join("nativo/cache/novo"), "n").unwrap();
+            assert!(a.join(FOLDER).join("nativo-cache/novo").is_file() && a.join(FOLDER).join("cache").is_dir());
+        }
+        // Another answer moves them, and the default brings them home.
+        settle(&root, &to(Some(&b))).unwrap();
+        assert!(b.join(FOLDER).join("nativo-cache/novo").is_file() && !a.join(FOLDER).exists());
+        settle(&root, &to(None)).unwrap();
+        assert!(!is_link(&root.join("nativo/cache")) && root.join("nativo/cache/novo").is_file());
+        // Made again: the list stays, what was compiled goes.
+        installation(&root);
+        settle(&root, &Plan { fresh: true, ..Plan::default() }).unwrap();
+        assert_eq!(look(&root).classic, State::Listed);
     }
 
     #[test]

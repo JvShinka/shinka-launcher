@@ -10,7 +10,7 @@
       "optional": true,
       "needs": "Placa NVIDIA RTX. Os quadros criados pedem RTX 40 ou 50",
       "licence": "NVIDIA RTX SDKs License",
-      "redistribution": "Não vem no Shinka: cada pessoa baixa da NVIDIA, no arquivo streamline-sdk-v2.14.16.zip",
+      "redistribution": "Não vem no Shinka: é baixado da NVIDIA quando você pede, no arquivo streamline-sdk-v2.14.16.zip",
       "source": "https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16",
       "files": [
         {

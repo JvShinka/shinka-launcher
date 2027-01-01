@@ -271,6 +271,14 @@ impl Row {
         }
     }
 
+    /// An open game can take it, at once or when it redraws the image.
+    pub fn live(&self) -> bool {
+        match self.source {
+            SearchHit::Setting(def) => def.when != When::Restart && def.surface != Surface::LauncherOnly,
+            SearchHit::RawBlock(raw) => raw.when != When::Restart,
+        }
+    }
+
     pub fn applies(&self) -> &'static str {
         let (when, launcher) = match self.source {
             SearchHit::Setting(def) => (def.when, def.surface == Surface::LauncherOnly),
@@ -278,8 +286,8 @@ impl Row {
         };
         match when {
             When::Live if launcher => "Usado pelo launcher.",
-            When::Live => "Também muda com o jogo aberto, no menu F10.",
-            When::FrameReset => "Vale quando o jogo recria a imagem.",
+            When::Live => "Muda na hora, mesmo com o jogo aberto.",
+            When::FrameReset => "Com o jogo aberto, a imagem pisca e muda.",
             When::Restart => "Vale no próximo início do jogo.",
         }
     }

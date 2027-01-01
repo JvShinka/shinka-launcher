@@ -8,6 +8,7 @@ pub mod icons;
 pub mod lab;
 pub mod opening;
 pub mod pages;
+pub mod setup;
 pub mod shaders;
 pub mod shell;
 pub mod skin;

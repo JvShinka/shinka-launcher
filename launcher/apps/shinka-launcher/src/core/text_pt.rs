@@ -42,7 +42,7 @@ const UD: &str = "Atualizações";
 
 pub static ENTRIES: &[Entry] = &[
     e("profile", "Predefinição gráfica", "Equilíbrio entre imagem e velocidade. Depois de escolher, ajuste as opções abaixo como quiser.", BA),
-    e("upscaler", "Upscaler", "Quem completa a imagem. O jogo é desenhado menor e ampliado até a sua tela, para ganhar quadros. Em placa RTX, o melhor é o DLSS, baixado à parte no site da NVIDIA.", UP),
+    e("upscaler", "Upscaler", "Quem completa a imagem. O jogo é desenhado menor e ampliado até a sua tela, para ganhar quadros. Em placa RTX, o melhor é o DLSS.", UP),
     e("upscaler_mode", "Qualidade do upscaling", "Tamanho em que o jogo é desenhado antes de ampliar. Maior fica mais nítido; menor dá mais quadros. Nativo com DLSS é o DLAA.", UP),
     e("dlss_preset", "Versão da IA do DLSS", "Cada letra é uma IA da NVIDIA treinada de um jeito. Na dúvida, deixe em Padrão.", UP),
     e("ray_reconstruction", "Ray Reconstruction", "A IA da NVIDIA limpa o chuvisco de reflexos e luzes com ray tracing. A imagem fica mais limpa e a placa trabalha mais.", RR),
@@ -269,7 +269,7 @@ pub fn choice(key: &str, raw: &str) -> Option<&'static str> {
     }
     Some(match (key, raw) {
         ("upscaler", "off") => "Usa o redimensionador do próprio jogo.",
-        ("upscaler", "dlss") => "IA da NVIDIA, o indicado para placas RTX. Os arquivos são baixados no site dela.",
+        ("upscaler", "dlss") => "IA da NVIDIA, o indicado para placas RTX.",
         ("upscaler", "fsr") => "Da AMD. Não precisa de placa NVIDIA.",
         ("upscaler", "dittosr") => "Só funciona com um arquivo extra, que não vem no Shinka.",
         ("upscaler", "xess") => "Da Intel. Não precisa de placa NVIDIA.",

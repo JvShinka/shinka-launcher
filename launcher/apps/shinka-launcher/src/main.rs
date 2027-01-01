@@ -109,12 +109,34 @@ fn first_shots(app: &mut App, save: &dyn Fn(&mut App, &str) -> Result<()>) -> Re
         .collect();
     set(app, &|f| (f.found, f.saves) = (Some(found.clone()), Some(found[0].clone())));
     save(app, "05-saves")?;
+    app.act(Act::First(FirstAct::To(Stage::Setup)));
+    set(app, &|f| f.shaders = None);
+    save(app, "05b-procurando shaders")?;
+    set(app, &|f| f.shaders = Some(Vec::new()));
+    save(app, "05c-sem shaders")?;
+    let ready = Some(core::reuse::Fit::Ready);
+    set(app, &|f| {
+        f.shaders = Some(vec![core::reuse::Found { path: "E:\\Jogos\\Tequila".into(), port: "Tequila".into(), classic: ready, native: ready, bytes: 5 << 30, here: false }]);
+        f.place = Some(("E:\\Shaders".into(), Some(120 << 30)));
+    });
+    save(app, "05d-com shaders")?;
+    set(app, &|f| f.place = None);
     app.act(Act::First(FirstAct::To(Stage::Graphics)));
     save(app, "06-gráficos")?;
-    let trouble = |name: &str, id: Option<&str>, needed| Trouble { name: name.into(), detail: "Está faltando.".into(), id: id.map(Into::into), page: Some("https://github.com/".into()), needed };
-    set(app, &|f| (f.stage, f.troubles) = (Stage::Making, vec![trouble("SDL 3.4.20", Some("sdl3"), true), trouble("Microsoft Visual C++ Runtime 14.50", Some("vcruntime"), true), trouble("Intel XeSS 2.0.2", Some("xess"), true)]));
+    let old = true;
+    let trouble = |name: &str, detail: &str, get, needed, old| Trouble { name: name.into(), detail: detail.into(), id: None, page: None, needed, get, old, skip: false };
+    let part = |id| core::fetch::offer(id).map(|o| core::setup::Get::Component(o.id));
+    let driver = core::drivers::Latest { maker: 0x10de, version: Some("999.99".into()), url: String::new(), bytes: 900 << 20, newer: Some(true) };
+    set(app, &|f| {
+        (f.stage, f.troubles) = (Stage::Making, vec![
+            trouble("Microsoft Visual C++ Runtime 14.50", "Está faltando.", part("vcruntime"), true, false),
+            trouble("DLSS completo, com Frame Generation", "", part("nvidia"), false, false),
+            trouble("Desbloqueio do Frame Generation", "", Some(core::setup::Get::Sm86), false, false),
+            trouble("Driver de vídeo", "580.88", Some(core::setup::Get::Driver(driver.clone())), false, old),
+        ]);
+    });
     save(app, "07-faltando")?;
-    set(app, &|f| f.troubles = vec![trouble("Driver de vídeo", None, false)]);
+    set(app, &|f| f.troubles = vec![trouble("Driver de vídeo", "580.88", Some(core::setup::Get::Driver(driver.clone())), false, old)]);
     save(app, "08-aviso")?;
     app.show_preparing("Preparando texturas", "data/levels/gta6/exemplo.ttpf", 37, 100);
     save(app, "09-preparando")

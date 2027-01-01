@@ -3,11 +3,11 @@
 use super::{
     guard,
     launching::{self, GAVE_UP, GaveUp},
-    native,
+    native, queue,
     prefs::{Prefs, state_dir},
 };
 use anyhow::{Context, Result};
-use larp_launcher::launch::{ENGINE_LOG, Step};
+use larp_launcher::launch::{ENGINE_INBOX, ENGINE_LOG, Step};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -37,12 +37,14 @@ fn limit_log(cmd: &mut Command, records: bool) {
 pub fn start(state: &Path, root: &Path, hardware: &str) -> Result<Child> {
     fs::create_dir_all(state)?;
     launching::clean(state);
+    queue::clean(state);
     let log = fs::File::create(log_path(state)).context("Não foi possível criar o registro da partida")?;
     let mut cmd = Command::new(std::env::current_exe()?);
     cmd.arg("--play")
         .arg(root)
         .env(HARDWARE, hardware)
         .env("LMB_LAUNCHER_PARENT", "1")
+        .env(ENGINE_INBOX, queue::live_file(state))
         .current_dir(root)
         .stdin(Stdio::null())
         .stdout(log.try_clone()?)
@@ -55,7 +57,9 @@ pub fn start(state: &Path, root: &Path, hardware: &str) -> Result<Child> {
 pub fn supervise(root: &Path) -> Result<i32> {
     let state = state_dir()?;
     let prefs = Prefs::load(&state);
-    let _permit = guard::permit(root, prefs.writable(root))?;
+    let permit = guard::permit(root, prefs.writable(root))?;
+    // What still waits from the match before this one must be in this one.
+    apply_queue(&state, root, &permit);
     let on_step = |step: Step| launching::reached(&state, step);
     let result = if prefs.native && native::available(root) {
         native::run(root, prefs.recording(), &on_step)
@@ -63,12 +67,22 @@ pub fn supervise(root: &Path) -> Result<i32> {
         let hardware = std::env::var(HARDWARE).ok();
         larp_launcher::launch::play_with_steps(root, hardware.as_deref(), None, false, &on_step)
     };
+    queue::clean(&state);
+    // The launcher may be closed by now, so the changes do not depend on it.
+    apply_queue(&state, root, &permit);
     match result {
         Err(e) if e.is::<GaveUp>() => {
             println!("{e}");
             Ok(GAVE_UP)
         }
         other => other,
+    }
+}
+
+/// A failure leaves the changes waiting, and never stops a match.
+fn apply_queue(state: &Path, root: &Path, permit: &guard::Permit) {
+    if let Err(e) = queue::flush(state, root, permit) {
+        println!("As mudanças guardadas continuam na fila: {e:#}");
     }
 }
 

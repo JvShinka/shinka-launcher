@@ -1,10 +1,12 @@
-//! NVIDIA's files do not come with Shinka: each person downloads them from NVIDIA, who asks for its
-//! licence there. This says which ones are in place, so nothing that needs them is shown as ready.
+//! NVIDIA's files do not come with Shinka: it downloads them from NVIDIA when the person asks, with the
+//! licence named before the click. This says which ones are in place, so nothing that needs them is shown as ready.
+#[cfg(test)]
 use super::components;
 use std::path::Path;
 
 /// The component that holds all of them. One package of NVIDIA has every file.
 pub const ID: &str = "nvidia";
+#[cfg(test)]
 pub const PACKAGE: &str = "streamline-sdk-v2.14.16.zip";
 const FOLDERS: [&str; 2] = ["bin/streamline", "bin/dlss"];
 
@@ -24,11 +26,6 @@ pub fn look(root: &Path) -> Files {
         reconstruction: dlss && has("sl.dlss_d.dll") && has("nvngx_dlssd.dll"),
         generation: base && has("sl.dlss_g.dll") && has("nvngx_dlssg.dll"),
     }
-}
-
-/// The page of the exact version Shinka was tested with.
-pub fn page() -> &'static str {
-    components::find(ID).map_or("", |c| c.source.as_str())
 }
 
 impl Files {
@@ -67,7 +64,6 @@ pub mod tests {
         assert_eq!(some, Files { reconstruction: false, ..all });
         assert!(some.lack("ray_reconstruction", "on") && !some.lack("ray_reconstruction", "off") && !some.lack("upscaler", "dlss"));
         assert!(Files::default().lack("upscaler", "dlss") && !Files::default().lack("upscaler", "fsr") && Files::default().lack("fg_backend", "dlss_ngx"));
-        assert!(page().contains("/NVIDIA-RTX/Streamline/releases/tag/v") && PACKAGE.contains(page().rsplit('/').next().unwrap()));
     }
 
     /// The same path of the "Já baixei" button, on an installation made for a test, with the real files.

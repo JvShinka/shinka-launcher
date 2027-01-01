@@ -1785,6 +1785,15 @@ fn ask_engine_log(vars: &mut Map<String>, asked: Option<String>) {
     }
 }
 
+/// The file the engine watches for changes during a match, travelling under its own name for the same reason.
+pub const ENGINE_INBOX: &str = "SHINKA_ENGINE_INBOX";
+
+fn ask_engine_inbox(vars: &mut Map<String>, asked: Option<String>) {
+    if let Some(path) = asked.filter(|p| !p.is_empty()) {
+        vars.entry("LARP_SETTINGS_INBOX".into()).or_insert(path);
+    }
+}
+
 pub fn play_with_steps(
     root: &Path,
     facts: Option<&str>,
@@ -1833,6 +1842,7 @@ pub fn play_with_steps(
         _mutex,
     } = plan;
     ask_engine_log(&mut vars, std::env::var(ENGINE_LOG).ok());
+    ask_engine_inbox(&mut vars, std::env::var(ENGINE_INBOX).ok());
     let root = base.as_path();
     on_step(Step::Checked)?;
     let _slot = claim_cache_slot(root, slot)?;
@@ -2270,6 +2280,10 @@ mod tests {
         vars.insert("LARP_LOG".into(), "info".into());
         ask_engine_log(&mut vars, Some("warn".into()));
         assert_eq!(vars["LARP_LOG"], "info");
+        ask_engine_inbox(&mut vars, None);
+        assert!(!vars.contains_key("LARP_SETTINGS_INBOX"));
+        ask_engine_inbox(&mut vars, Some("x".into()));
+        assert_eq!(vars["LARP_SETTINGS_INBOX"], "x");
     }
     #[test]
     fn parked_child() {

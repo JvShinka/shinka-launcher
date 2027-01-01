@@ -4,7 +4,7 @@ use std::{
     io::{BufRead, BufReader},
     process::{Child, Command, Stdio},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc::{self, RecvTimeoutError},
     },
     time::Duration,
@@ -73,6 +73,17 @@ pub trait ToolRunner {
         cancel: &AtomicBool,
         on_line: &mut dyn FnMut(ToolStream, &str),
     ) -> Result<ToolExit>;
+}
+
+static TOOL_READ: AtomicU64 = AtomicU64::new(0);
+static TOOL_WRITTEN: AtomicU64 = AtomicU64::new(0);
+
+/// Bytes read and written by every tool since this program started, the running one included.
+pub fn tool_io() -> (u64, u64) {
+    (
+        TOOL_READ.load(Ordering::Relaxed),
+        TOOL_WRITTEN.load(Ordering::Relaxed),
+    )
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -149,6 +160,7 @@ impl ToolRunner for ProcessRunner {
             sender,
         );
         let exit = loop {
+            child.count_io();
             if cancel.load(Ordering::Relaxed) {
                 child.stop();
                 break Err(SetupCancelled.into());
@@ -167,6 +179,7 @@ impl ToolRunner for ProcessRunner {
         while let Ok((stream, line)) = lines.recv_timeout(DRAIN) {
             on_line(stream, &line);
         }
+        child.count_io();
         exit
     }
 }
@@ -175,6 +188,8 @@ struct SupervisedChild {
     process: Child,
     #[cfg(windows)]
     job: std::os::windows::io::OwnedHandle,
+    #[cfg(windows)]
+    counted: (u64, u64),
 }
 
 impl SupervisedChild {
@@ -186,12 +201,42 @@ impl SupervisedChild {
     #[cfg(windows)]
     fn own(mut process: Child) -> Result<Self> {
         match kill_on_close_job(&process) {
-            Ok(job) => Ok(Self { process, job }),
+            Ok(job) => Ok(Self {
+                process,
+                job,
+                counted: (0, 0),
+            }),
             Err(error) => {
                 let _ = process.kill();
                 let _ = process.wait();
                 Err(error).context("Cannot supervise the setup tool")
             }
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn count_io(&mut self) {}
+
+    /// Adds what the tool and its own children read and wrote since the last look.
+    #[cfg(windows)]
+    fn count_io(&mut self) {
+        use std::os::windows::io::AsRawHandle;
+        use windows::Win32::{Foundation::HANDLE, System::JobObjects::*};
+        let mut seen = JOBOBJECT_BASIC_AND_IO_ACCOUNTING_INFORMATION::default();
+        let asked = unsafe {
+            QueryInformationJobObject(
+                Some(HANDLE(self.job.as_raw_handle())),
+                JobObjectBasicAndIoAccountingInformation,
+                (&raw mut seen).cast(),
+                size_of_val(&seen) as u32,
+                None,
+            )
+        };
+        if asked.is_ok() {
+            let now = (seen.IoInfo.ReadTransferCount, seen.IoInfo.WriteTransferCount);
+            TOOL_READ.fetch_add(now.0.saturating_sub(self.counted.0), Ordering::Relaxed);
+            TOOL_WRITTEN.fetch_add(now.1.saturating_sub(self.counted.1), Ordering::Relaxed);
+            self.counted = now;
         }
     }
 

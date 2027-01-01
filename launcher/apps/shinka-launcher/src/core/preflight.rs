@@ -380,7 +380,7 @@ pub fn vendor(id: u32) -> &'static str {
     }
 }
 
-/// The maker's page for drivers. Shinka opens it in the browser and never installs a driver.
+/// The maker's page for drivers.
 pub fn driver_page(id: u32) -> Option<&'static str> {
     match id {
         0x10de => Some("https://www.nvidia.com/Download/index.aspx"),
@@ -445,7 +445,7 @@ pub fn evaluate(f: &Facts) -> Vec<Item> {
         let v = a.caps.driver_version.clone().unwrap_or_else(|| "versão desconhecida".into());
         let driver = rated("native.driver");
         put(Gpu, "Driver de vídeo", driver, format!("{} {v}", vendor(a.caps.vendor_id)), match driver {
-            Attention => "Abaixo da versão mínima indicada. Baixe só na página oficial do fabricante.",
+            Attention => "Abaixo da versão mínima indicada. Atualize na aba Instalação ou na página do fabricante.",
             Caveat => "Não há versão mínima conhecida para comparar.",
             _ => "",
         });

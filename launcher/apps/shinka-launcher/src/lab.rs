@@ -4,10 +4,12 @@ use super::*;
 use crate::core::{
     components::{self, Seen},
     dossier::{self, Dossier},
+    drivers::Latest,
     fetch, nvidia,
     perf::{self, Finding, Match, Sampler, Summary},
     preflight::{self, Report, Verdict},
     presets::Preset,
+    setup::{self, Get, Part},
     svpi::{self, Changed, Mode, Trial},
     tech::{self, Asked, Tech},
 };
@@ -16,6 +18,8 @@ use crate::core::{
 pub enum Tab {
     #[default]
     Pc,
+    /// Installs and updates what this PC needs.
+    Setup,
     Tech,
     Components,
     Speed,
@@ -23,10 +27,11 @@ pub enum Tab {
 }
 
 impl Tab {
-    pub const ALL: [Self; 5] = [Self::Pc, Self::Tech, Self::Components, Self::Speed, Self::Visual];
+    pub const ALL: [Self; 6] = [Self::Pc, Self::Setup, Self::Tech, Self::Components, Self::Speed, Self::Visual];
     pub fn title(self) -> &'static str {
         match self {
             Self::Pc => "Este PC",
+            Self::Setup => "Instalação",
             Self::Tech => "Tecnologias",
             Self::Components => "Componentes",
             Self::Speed => "Desempenho",
@@ -47,6 +52,12 @@ pub enum LabAct {
     Fetch(String),
     FetchNow(String),
     UsePackage(String, PathBuf),
+    /// Looks again at what is missing or old.
+    LookParts,
+    /// Everything that is due, or one thing. Says what comes before it starts.
+    Install(Option<&'static str>),
+    InstallNow(Option<&'static str>),
+    StopInstall,
     Undo(String),
     /// Adds the counters of Windows to the next matches.
     Measure,
@@ -82,6 +93,10 @@ pub struct Lab {
     pub exported: Option<PathBuf>,
     /// The download in progress, for the page.
     pub fetch: Option<Arc<super::first::Fetching>>,
+    /// What this PC needs, for Instalação. Empty until it was read.
+    pub parts: Vec<Part>,
+    /// What the card's maker answered, asked once.
+    latest: Option<Latest>,
     /// What Shinka Visual Performance would change now.
     pub visual: Vec<optimizer::Proposal>,
     /// The state before a write that may still fail.
@@ -108,7 +123,15 @@ pub(super) enum LabDone {
     Speed(Box<Speed>),
     Repaired(Result<usize>),
     Undone(Result<usize>),
+    Parts(Vec<Part>, Option<Latest>),
+    Installed(Installed),
     Exported(Result<PathBuf>),
+}
+
+pub(super) struct Installed {
+    ids: Vec<&'static str>,
+    failed: Vec<(String, String)>,
+    stopped: bool,
 }
 
 impl Lab {
@@ -150,7 +173,33 @@ fn read_speed(root: &Path, state: &Path, setup: &str, samples: (Vec<perf::Sample
     Speed { last, matches }
 }
 
+/// One after the other. One that fails does not stop the next.
+fn install(root: &Path, writable: bool, list: &[(&'static str, String, Get)], state: &Path, now: &super::first::Fetching, waker: &Waker) -> Installed {
+    let mut out = Installed { ids: Vec::new(), failed: Vec::new(), stopped: false };
+    for (i, (id, name, get)) in list.iter().enumerate() {
+        if now.cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        now.begin(name, i + 1, list.len());
+        let result = guard::permit(root, writable)
+            .and_then(|permit| setup::bring(&larp_launcher::updater::WinHttpClient, root, get, state, &components::signature, &now.cancel, &mut now.show(waker), &permit));
+        match result {
+            Ok(()) => out.ids.push(id),
+            Err(_) if now.cancel.load(Ordering::Relaxed) => {}
+            Err(e) => out.failed.push((name.clone(), format!("{e:#}"))),
+        }
+    }
+    out.stopped = now.cancel.load(Ordering::Relaxed);
+    out
+}
+
 impl App {
+    /// The download in progress, in one line, for the pages that offered it.
+    pub fn fetching(&self) -> Option<String> {
+        let f = self.lab.fetch.as_ref().filter(|_| self.busy("component"))?;
+        Some(crate::ui::setup::download(f).1)
+    }
+
     fn asked(&self) -> Asked {
         let value = |key: &str| index(key).map(|row| self.value(row)).unwrap_or_default();
         Asked {
@@ -171,7 +220,7 @@ impl App {
         format!("{build}{} {}{rr}, quadros gerados {}", a.upscaler, a.mode, a.multiplier)
     }
 
-    fn game_open(&self) -> bool {
+    pub fn game_open(&self) -> bool {
         self.game || self.activity.iter().any(|b| matches!(b, Block::Game(_)))
     }
 
@@ -234,6 +283,33 @@ impl App {
         if self.lab.files.is_empty() && self.lab.error.is_none() {
             self.check_pc(true);
         }
+        if self.lab.tab == Tab::Setup && self.lab.parts.is_empty() {
+            self.look_parts();
+        }
+    }
+
+    /// Reads the folder and asks the card's maker for the newest driver.
+    fn look_parts(&mut self) {
+        let (Some(root), Some(pc)) = (self.root.clone(), self.machine.clone()) else { return };
+        if self.busy("setup") || self.busy("component") {
+            return;
+        }
+        let known = self.lab.latest.clone();
+        self.spawn("setup", move || {
+            let driver = known.map_or_else(|| setup::latest(&pc), Ok);
+            Done::Lab(LabDone::Parts(setup::parts(&root, &pc, &driver, &components::signature), driver.ok()))
+        });
+    }
+
+    /// What one click installs. Somebody else's frame generation needs NVIDIA's files with it.
+    fn to_get(&self, one: Option<&str>) -> Vec<(&'static str, String, Get)> {
+        self.lab.parts.iter()
+            .filter(|p| match one {
+                None => p.due(),
+                Some(id) => p.id == id || (id == setup::SM86 && p.id == nvidia::ID && p.due()),
+            })
+            .filter_map(|p| Some((p.id, p.name.clone(), p.get.clone()?)))
+            .collect()
     }
 
     /// Asks before going on where the last check found something that stops the game.
@@ -283,7 +359,7 @@ impl App {
 
     /// Whether the settings can be written now. Says why when they cannot.
     fn may_write(&mut self) -> bool {
-        let blocks = self.blocks();
+        let blocks = self.stops();
         if !blocks.is_empty() {
             self.dialog = Some(Dialog::Blocked(blocks));
             return false;
@@ -375,7 +451,7 @@ impl App {
     }
 
     pub(super) fn lab_done(&mut self, done: LabDone) {
-        if matches!(done, LabDone::Repaired(_)) {
+        if matches!(done, LabDone::Repaired(_) | LabDone::Installed(_)) {
             self.lab.fetch = None;
         }
         match done {
@@ -408,8 +484,35 @@ impl App {
                     self.enter_lab();
                 }
             }
+            LabDone::Parts(parts, latest) => (self.lab.parts, self.lab.latest) = (parts, latest),
+            LabDone::Installed(done) => {
+                self.look_nvidia();
+                if done.ids.contains(&setup::DRIVER) {
+                    self.detect();
+                }
+                // The file alone does nothing until its option is on.
+                if done.ids.contains(&setup::SM86)
+                    && let Some(row) = index("sm86_fg")
+                {
+                    self.set(row, "on");
+                }
+                if let Some((name, why)) = done.failed.first() {
+                    let more = if done.failed.len() > 1 { format!(" Também não entraram: {}.", done.failed[1..].iter().map(|f| f.0.as_str()).collect::<Vec<_>>().join(", ")) } else { String::new() };
+                    self.fail(&format!("{name} não foi instalado"), &anyhow::anyhow!("{why}.{more}"));
+                } else if done.stopped {
+                    self.say(Tone::Info, "Instalação parada. O que já entrou continua no lugar.");
+                } else {
+                    self.say(Tone::Good, format!("{}.", plural(done.ids.len(), "item instalado", "itens instalados")));
+                }
+                self.look_parts();
+                self.check_pc(true);
+            }
             LabDone::Repaired(Ok(n)) => {
                 self.look_nvidia();
+                self.lab.parts.clear();
+                if self.page == Page::Lab && self.lab.tab == Tab::Setup {
+                    self.look_parts();
+                }
                 self.say(Tone::Good, if n == 0 { "Os arquivos já eram os originais.".into() } else { format!("{} e conferidos.", plural(n, "arquivo trazido", "arquivos trazidos")) });
                 self.check_pc(true);
             }
@@ -436,6 +539,52 @@ impl App {
                     self.motion.start(PAGE_FADE, 0.0);
                 }
                 self.lab.tab = tab;
+                if tab == Tab::Setup && self.lab.parts.is_empty() {
+                    self.look_parts();
+                }
+            }
+            LabAct::LookParts => {
+                self.lab.latest = None;
+                self.look_parts();
+            }
+            LabAct::Install(one) => {
+                let blocks = self.blocks();
+                if !blocks.is_empty() {
+                    self.dialog = Some(Dialog::Blocked(blocks));
+                    return None;
+                }
+                let list = self.to_get(one);
+                let total = list.iter().map(|l| l.2.bytes()).sum();
+                let names = list.iter().map(|(_, name, get)| format!("{name} ({})", get.from())).collect::<Vec<_>>().join(", ");
+                let admin = if list.iter().any(|l| l.2.asks()) { " O Windows vai pedir a sua permissão." } else { "" };
+                let driver = if list.iter().any(|l| l.0 == setup::DRIVER) { " A tela pode piscar durante o driver, e ele pode pedir para reiniciar o PC depois." } else { "" };
+                let mut terms: Vec<&str> = self.lab.parts.iter().filter(|p| list.iter().any(|l| l.0 == p.id)).map(Part::licence).filter(|l| !l.is_empty()).collect();
+                terms.dedup();
+                let terms = if terms.is_empty() { String::new() } else { format!(" Ao instalar, você aceita: {}.", terms.join(", ")) };
+                let whose = if list.iter().any(|l| l.0 == setup::SM86) { " O desbloqueio é de terceiros, não da NVIDIA, e precisa do driver 580 ou mais novo." } else { " Tudo vem de fontes oficiais." };
+                if list.is_empty() {
+                    return None;
+                }
+                self.dialog = Some(Dialog::Confirm {
+                    title: format!("Instalar {}?", plural(list.len(), "item", "itens")),
+                    body: format!("{names}. Download de {}.{whose}{admin}{driver}{terms}", crate::core::shaders::size(total)),
+                    yes: "Instalar",
+                    act: Act::Lab(LabAct::InstallNow(one)),
+                });
+            }
+            LabAct::InstallNow(one) if !self.writing() => {
+                self.dialog = None;
+                let (root, writable) = (self.root.clone()?, self.writable());
+                let list = self.to_get(one);
+                let now = Arc::<super::first::Fetching>::default();
+                self.lab.fetch = Some(now.clone());
+                let (state, waker) = (self.state.clone(), self.waker.clone());
+                self.spawn("component", move || Done::Lab(LabDone::Installed(install(&root, writable, &list, &state, &now, &waker))));
+            }
+            LabAct::StopInstall => {
+                if let Some(f) = &self.lab.fetch {
+                    f.cancel.store(true, Ordering::Relaxed);
+                }
             }
             LabAct::Check if self.game_open() => self.say(Tone::Info, "Feche o jogo antes de conferir. A verificação usa a placa por um instante."),
             LabAct::Check => self.check_pc(true),
@@ -474,7 +623,10 @@ impl App {
                 let cancel = self.lab.cancel.clone();
                 self.spawn("component", move || {
                     Done::Lab(LabDone::Repaired(
-                        guard::permit(&root, writable).and_then(|permit| components::repair(&root, &id, &folder, &components::signature, &cancel, &permit)),
+                        guard::permit(&root, writable).and_then(|permit| match id.as_str() {
+                            setup::NEURAL => setup::take_neural(&root, &folder, &components::signature, &permit),
+                            _ => components::repair(&root, &id, &folder, &components::signature, &cancel, &permit),
+                        }),
                     ))
                 });
             }
@@ -498,6 +650,11 @@ impl App {
                 });
             }
             LabAct::FetchNow(id) if !self.writing() => {
+                let blocks = self.blocks();
+                if !blocks.is_empty() {
+                    self.dialog = Some(Dialog::Blocked(blocks));
+                    return None;
+                }
                 self.dialog = None;
                 let (root, writable) = (self.root.clone()?, self.writable());
                 let now = Arc::<super::first::Fetching>::default();
@@ -513,7 +670,7 @@ impl App {
                 let (root, writable) = (self.root.clone()?, self.writable());
                 self.spawn("component", move || Done::Lab(LabDone::Undone(guard::permit(&root, writable).and_then(|permit| components::undo(&root, &id, &permit)))));
             }
-            LabAct::UsePackage(..) | LabAct::Undo(_) | LabAct::FetchNow(_) => self.say(Tone::Info, "Espere a gravação atual terminar."),
+            LabAct::UsePackage(..) | LabAct::Undo(_) | LabAct::FetchNow(_) | LabAct::InstallNow(_) => self.say(Tone::Info, "Espere a gravação atual terminar."),
             LabAct::Measure => {
                 self.prefs.measure = !self.prefs.measure;
                 self.store_prefs();

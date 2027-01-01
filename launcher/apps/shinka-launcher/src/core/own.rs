@@ -1,7 +1,7 @@
 //! Shinka's own folder: the launcher, its libraries and tools, and the game prepared by it.
 //! Preparation runs the project's shared service with the tools in this folder. Another installation
 //! is only read, and only when the user asks to bring something from it. Afterwards nothing points to it.
-use super::{components, guard, install, machine::Machine, optimizer, ports, presets::Preset, settings::Settings};
+use super::{components, guard, install, machine::Machine, optimizer, ports, presets::Preset, reuse, settings::Settings, shaders};
 use anyhow::{Context, Result, bail, ensure};
 use larp_launcher::{
     native_setup::{self, NativeNames, PACKS_DIR, SetupCancelled, SetupJournal, SetupProgress, SetupRequest, SetupStage, ToolRunner},
@@ -104,6 +104,8 @@ pub struct Job {
     pub graphics: Option<(Preset, Box<Machine>)>,
     /// A folder with saved games of another port.
     pub saves: Option<PathBuf>,
+    /// Where the shaders go and what is reused. None: they stay as they are.
+    pub shaders: Option<shaders::Plan>,
 }
 
 /// One line of progress. `total` is zero when the size of the step is unknown.
@@ -113,9 +115,12 @@ pub struct Step {
     pub detail: String,
     pub done: u64,
     pub total: u64,
+    /// Bytes ready and bytes of the whole step. Zero when it does not count them.
+    pub moved: u64,
+    pub whole: u64,
 }
 
-fn files(root: &Path) -> Result<Vec<(PathBuf, u64)>> {
+pub(super) fn files(root: &Path) -> Result<Vec<(PathBuf, u64)>> {
     let (mut dirs, mut out) = (vec![root.to_owned()], Vec::new());
     while let Some(dir) = dirs.pop() {
         for entry in fs::read_dir(&dir).with_context(|| format!("{} não pôde ser lida", dir.display()))? {
@@ -152,7 +157,7 @@ fn stop(cancel: &AtomicBool) -> Result<()> {
 }
 
 /// Copies through a temporary name, so an interrupted copy never looks finished.
-fn copy(from: &Path, to: &Path, cancel: &AtomicBool, mut on: impl FnMut(u64)) -> Result<()> {
+pub(super) fn copy(from: &Path, to: &Path, cancel: &AtomicBool, mut on: impl FnMut(u64)) -> Result<()> {
     let mut name = to.as_os_str().to_owned();
     name.push(".part");
     let part = PathBuf::from(name);
@@ -184,7 +189,7 @@ fn verify_package(root: &Path, cancel: &AtomicBool, show: &mut dyn FnMut(Step)) 
     let total = files.len() as u64;
     for (i, (name, wanted)) in files.iter().enumerate() {
         stop(cancel)?;
-        show(Step { title: "Conferindo os arquivos do Shinka".into(), detail: name.clone(), done: i as u64, total });
+        show(Step { title: "Conferindo os arquivos do Shinka".into(), detail: name.clone(), done: i as u64, total, ..Step::default() });
         let found = larp_launcher::discover::sha(&root.join(name)).with_context(|| format!("{name} está ausente"))?;
         let sound = found.eq_ignore_ascii_case(wanted) || components::from_maker(root, name, &components::signature);
         ensure!(sound, "{name} não é o arquivo original do pacote do Shinka");
@@ -205,7 +210,7 @@ fn bring_textures(root: &Path, from: &Path, cancel: &AtomicBool, show: &mut dyn 
             let mut at = done;
             copy(&base.join(name), &to, cancel, |n| {
                 at += n;
-                show(Step { title: "Copiando texturas".into(), detail: detail.clone(), done: at, total });
+                show(Step { title: "Copiando texturas".into(), detail: detail.clone(), done: at, total, moved: at, whole: total });
             })?;
         }
         done += bytes;
@@ -227,7 +232,7 @@ fn bring_saves(root: &Path, from: &Path, cancel: &AtomicBool, show: &mut dyn FnM
     let list: Vec<_> = files(&base)?.into_iter().filter(|(f, _)| !skip(f)).collect();
     fs::create_dir_all(&temp)?;
     for (i, (name, _)) in list.iter().enumerate() {
-        show(Step { title: "Copiando jogos salvos".into(), detail: name.display().to_string(), done: i as u64, total: list.len() as u64 });
+        show(Step { title: "Copiando jogos salvos".into(), detail: name.display().to_string(), done: i as u64, total: list.len() as u64, ..Step::default() });
         let (a, b) = (base.join(name), temp.join(name));
         copy(&a, &b, cancel, |_| ())?;
         ensure!(fs::read(&a)? == fs::read(&b)?, "A cópia de {} saiu diferente do original", name.display());
@@ -255,6 +260,12 @@ fn write_settings(root: &Path, job: &Job) -> Result<()> {
         // Only what this card can do, as in the Otimizar page.
         for p in optimizer::plan(optimizer::Profile::Preset(*preset), settings.doc(), pc).proposals {
             settings.set(p.row, &p.to);
+        }
+        // The unlock installed in the first steps does nothing until its option is on.
+        if larp_launcher::sm86_fg::is_installed(root)
+            && let Some(row) = super::catalog::index("sm86_fg")
+        {
+            settings.set(row, "on");
         }
         settings.name(*preset);
         settings.edit(|cfg| cfg.meta.game_dir = job.source.display().to_string());
@@ -288,7 +299,7 @@ fn translate(p: SetupProgress) -> Step {
         SetupStage::Complete => "Finalizando",
     };
     let detail = if p.item_total > 1 { format!("{} de {}", p.item_current, p.item_total) } else { String::new() };
-    Step { title: title.into(), detail, done: p.item_current, total: p.item_total }
+    Step { title: title.into(), detail, done: p.item_current, total: p.item_total, moved: p.bytes_done, whole: p.bytes_total }
 }
 
 /// Prepares the game in Shinka's own folder. What was finished is kept when it stops halfway.
@@ -312,6 +323,14 @@ pub fn prepare(own: &Path, job: &Job, runner: &dyn ToolRunner, cancel: &AtomicBo
     if let Some(saves) = &job.saves {
         show(Step { title: "Copiando jogos salvos".into(), ..Default::default() });
         ports::bring(&root, &title.dir, saves)?;
+    }
+    if let Some(plan) = &job.shaders {
+        stop(cancel)?;
+        show(Step { title: "Preparando a pasta dos shaders".into(), ..Default::default() });
+        shaders::settle(&root, plan)?;
+        if let Some(from) = plan.from.as_deref().filter(|f| !super::prefs::same(f, &root)) {
+            reuse::bring(&root, from, cancel, show)?;
+        }
     }
     if let Some(from) = from {
         if job.bring.saves {
@@ -404,7 +423,7 @@ mod tests {
             fs::write(other.join(name), text).unwrap();
         }
         let bring = Bring { textures: true, settings: true, saves: true };
-        Bench { job: Job { source, from: Some(other.clone()), bring, graphics: None, saves: None }, _dir: dir, own, other }
+        Bench { job: Job { source, from: Some(other.clone()), bring, graphics: None, saves: None, shaders: None }, _dir: dir, own, other }
     }
 
     #[test]
@@ -476,6 +495,21 @@ mod tests {
         let settings = Settings::load(&larp_launcher::resolved_root(&b.own).unwrap()).unwrap();
         assert_eq!(crate::core::presets::active(settings.doc()), "ps5_pro");
         assert!(examine(&b.own).unwrap().prepared);
+    }
+
+    #[test]
+    fn the_first_steps_choose_where_shaders_go_and_reuse_the_ones_of_this_pc() {
+        let mut b = bench();
+        let disk = b.own.with_file_name("outro disco");
+        fs::create_dir_all(&disk).unwrap();
+        fs::create_dir_all(b.other.join("cache/pipelines")).unwrap();
+        fs::write(b.other.join("cache/pipelines/created-pipelines.bin"), b"VICPSOS1lista").unwrap();
+        b.job.shaders = Some(shaders::Plan { place: Some(disk.clone()), from: Some(b.other.clone()), fresh: false });
+        prepare(&b.own, &b.job, &Stand { broken: true, ..Stand::default() }, &AtomicBool::new(false), &mut |_| ()).unwrap_err();
+        prepare(&b.own, &b.job, &Stand::default(), &AtomicBool::new(false), &mut |_| ()).unwrap();
+        assert!(examine(&b.own).unwrap().prepared);
+        assert!(disk.join(shaders::FOLDER).join("cache/pipelines/created-pipelines.bin").is_file());
+        assert_eq!(shaders::look(&b.own).classic, shaders::State::Listed);
     }
 
     #[test]
