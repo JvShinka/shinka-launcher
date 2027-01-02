@@ -120,7 +120,8 @@ fn play(app: &App, c: &mut Canvas, r: Rect, popup: &mut Popup) {
         (true, Some(_)) if app.busy("find-game") => ("PROCURANDO O JOGO", "Olhando os nomes das pastas nos discos deste PC.".to_owned(), Tint::Advice),
         (true, Some(_)) if let Some(dir) = &app.lost => ("NÃO ENCONTREI O JOGO", format!("O {} não está mais em {}.", crate::core::games::EXE, dir.display()), Tint::Bad),
         (true, Some(_)) if app.outdated() => ("MOTOR NOVO", "Falta preparar a pasta uma vez. Leva cerca de um minuto.".to_owned(), Tint::Advice),
-        (true, Some(i)) => match i.ready() {
+        (true, Some(i)) if i.lacks_textures() && app.ready() != Some(Ready::Yes) => ("FALTAM AS TEXTURAS", i.why_incomplete().unwrap_or_default(), Tint::Advice),
+        (true, Some(i)) => match app.ready().unwrap_or(i.ready()) {
             Ready::Yes => ("PRONTO PARA JOGAR", summary(app), Tint::Good),
             Ready::Incomplete => ("INSTALAÇÃO INCOMPLETA", i.why_incomplete().unwrap_or_default(), Tint::Bad),
             Ready::Missing => ("ARQUIVOS AUSENTES", format!("Faltam na instalação: {}.", i.missing.join(", ")), Tint::Bad),
@@ -132,7 +133,8 @@ fn play(app: &App, c: &mut Canvas, r: Rect, popup: &mut Popup) {
     widgets::panel_edge(c, r, skin::accent());
 
     let (x, w) = (r.x + 25.0, r.w - 50.0);
-    let ready = install.is_some_and(|i| i.ready() == Ready::Yes) && !playing && !preparing;
+    let ready = app.ready() == Some(Ready::Yes) && !playing && !preparing;
+    let bare = !ready && !playing && !preparing && app.own.is_some() && install.is_some_and(|i| i.lacks_textures());
     let mut tags = if title == "PRONTO PARA JOGAR" { tags(app) } else { Vec::new() };
     let mut tags_w: f32 = tags.iter().map(|t| c.measure(t, SMALL_B) + 26.0).sum();
     if c.measure(&line, LEAD) + 14.0 + tags_w > w {
@@ -171,6 +173,8 @@ fn play(app: &App, c: &mut Canvas, r: Rect, popup: &mut Popup) {
         icon_button(c, first, icons::REFRESH, "PREPARAR", Look::Primary, Act::Prepare);
     } else if ready && app.preparing.is_none() {
         icon_button(c, first, icons::START, "INICIAR", Look::Primary, Act::Play);
+    } else if bare && app.preparing.is_none() {
+        icon_button(c, first, icons::REFRESH, "PREPARAR", Look::Primary, Act::Go(Page::Install));
     } else if app.phase().can_stop() {
         icon_button(c, first, icons::CLOSE, "CANCELAR INÍCIO", Look::Quiet, Act::StopStart);
     } else {
@@ -537,7 +541,9 @@ fn notices(app: &App) -> Vec<Notice> {
         if app.preparing.is_some() {
             add(Tint::Advice, "Preparando a pasta do Shinka", "Você pode acompanhar na página Instalação.", Some(("Acompanhar", Act::Go(Page::Install))));
         } else {
-            add(Tint::Advice, "Pasta própria não preparada", "Por enquanto o Shinka usa outra instalação.", Some(("Preparar pasta", Act::Go(Page::Install))));
+            let here = app.root.as_deref().zip(app.own.as_ref()).is_some_and(|(r, o)| crate::core::prefs::same(r, &o.root));
+            let about = if here { "Falta uma parte da preparação nesta pasta." } else { "Por enquanto o Shinka usa outra instalação." };
+            add(Tint::Advice, "Pasta própria não preparada", about, Some(("Preparar pasta", Act::Go(Page::Install))));
         }
     }
     if let Some(s) = &app.shaders {

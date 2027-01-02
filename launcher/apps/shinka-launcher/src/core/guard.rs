@@ -22,7 +22,7 @@ impl Block {
     pub fn title(&self) -> &'static str {
         match self {
             Self::Protected => "Instalação protegida",
-            Self::Original(_) => "Launcher original aberto",
+            Self::Original(_) => "Outro launcher aberto",
             Self::Game(_) => "Jogo em execução",
             Self::Setup(_) => "Preparação do jogo em andamento",
             Self::OtherShinka => "Outra operação do Shinka",
@@ -32,7 +32,7 @@ impl Block {
     pub fn detail(&self) -> String {
         match self {
             Self::Protected => "Você ativou a proteção desta instalação. Desative para salvar mudanças.".into(),
-            Self::Original(pid) => format!("O launcher original (PID {pid}) está usando esta instalação. Feche-o antes de gravar: os dois poderiam sobrescrever o mesmo arquivo."),
+            Self::Original(pid) => format!("Outro launcher (PID {pid}) está usando esta instalação. Feche-o antes de gravar: os dois poderiam sobrescrever o mesmo arquivo."),
             Self::Game(pid) => format!("O jogo (PID {pid}) está usando esta instalação. Feche-o antes de gravar."),
             Self::Setup(name) => format!("{name} está trabalhando nesta instalação. Espere a preparação terminar."),
             Self::OtherShinka => "Outra janela do Shinka está gravando nesta instalação. Espere terminar.".into(),

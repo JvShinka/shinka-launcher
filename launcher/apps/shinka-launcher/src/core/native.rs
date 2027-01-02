@@ -1,7 +1,7 @@
 //! The second engine: the game as a Windows program made on this computer from the user's own copy
 //! (Tequila, after Hustler and Darner, all GPL-3.0-or-later). It lives in `nativo` inside Shinka's
 //! folder with its own cache and its own copy of the saves, so the classic engine never notices it.
-use super::{nvidia, own};
+use super::{crowd, nvidia, own};
 use anyhow::{Context, Result, ensure};
 use larp_launcher::{launch::Step, native_setup, store};
 use larp_settings::lmb_config::LmbConfig;
@@ -16,8 +16,10 @@ use std::{
 pub const FOLDER: &str = "nativo";
 pub const STARTER: &str = "ShinkaNativo.exe";
 const GAME: &str = "game_scarlett_master.exe";
+/// Where its saves and settings are, inside Shinka's folder.
+pub const DATA: &str = "nativo/dados";
 /// The game's own identity, the name of its folder of saves in both engines.
-const TITLE: &str = "7952987A";
+pub const TITLE: &str = "7952987A";
 
 type Lines = BTreeMap<String, String>;
 
@@ -85,6 +87,13 @@ pub fn translate(cfg: &LmbConfig, doc: &LmbDoc) -> Lines {
     if matches!(g.dlss_preset.as_str(), "j" | "k" | "l" | "m") {
         set("dlss_preset", g.dlss_preset.clone());
     }
+    // The normal amount is left unsaid, so one chosen in the game's own menu stays.
+    for c in crowd::CROWDS {
+        let amount = crowd::amount(cfg, c);
+        if amount != crowd::NORMAL {
+            set(c.native, amount.into());
+        }
+    }
     // Said outright, so a lower cap of the game's own never holds the frames back.
     set("frame_rate", if matches!(cfg.display.frame_rate, 80 | 100 | 120 | 144) { cfg.display.frame_rate.to_string() } else { "60".into() });
     out
@@ -143,8 +152,8 @@ fn read(path: &Path) -> Result<String> {
     }
 }
 
-/// The folder of the native engine's saves and settings, ready to be used.
-fn data(root: &Path, cfg: &LmbConfig, doc: &LmbDoc) -> Result<PathBuf> {
+/// The first time, the native engine gets a copy of the saves of the other one.
+pub fn seed(root: &Path) -> Result<PathBuf> {
     let data = root.join(FOLDER).join("dados");
     let title = data.join(TITLE);
     let own = root.join("data").join(TITLE);
@@ -160,6 +169,15 @@ fn data(root: &Path, cfg: &LmbConfig, doc: &LmbDoc) -> Result<PathBuf> {
         fs::rename(&part, &title)?;
         println!("Jogos salvos copiados para o render nativo. Os originais não mudaram.");
     }
+    Ok(data)
+}
+
+/// The folder of the native engine's saves and settings, ready to be used.
+fn data(root: &Path, cfg: &LmbConfig, doc: &LmbDoc) -> Result<PathBuf> {
+    let data = seed(root)?;
+    // A restore the computer interrupted is undone before the game reads anything.
+    larp_launcher::saves::recover_now_in(root, DATA).context("Os jogos salvos não puderam ser conferidos")?;
+    let title = data.join(TITLE);
     let (ini, last) = (title.join("settings.ini"), title.join("shinka-ultimo.txt"));
     let now = possible(translate(cfg, doc), nvidia::look(root));
     let before = parse(&read(&last)?);
@@ -174,6 +192,12 @@ fn data(root: &Path, cfg: &LmbConfig, doc: &LmbDoc) -> Result<PathBuf> {
         put(&keys, &format!("sensitivity = {}\r\ninvert_y = {}\r\nkeyboard_driving = {}\r\nvehicle_auto_center = {centre}\r\n", c.sensitivity, u8::from(c.invert_y), u8::from(c.keyboard_driving)))?;
     }
     Ok(data)
+}
+
+/// Light from other surfaces that does not come and go in patches. On unless the person's own `[overrides]` say no: it costs some frames a second.
+fn steady_light(cfg: &LmbConfig) -> bool {
+    let said = cfg.overrides.iter().find(|(k, _)| k.trim().eq_ignore_ascii_case("LARP_STEADY_INDIRECT_LIGHT"));
+    said.and_then(|(_, v)| parse_tolerant_bool(v)).unwrap_or(true)
 }
 
 /// Everything the starter needs, without starting it.
@@ -213,6 +237,7 @@ pub fn command(root: &Path) -> Result<Command> {
         .env("LARP_GAME_DIR", &source)
         .env("LARP_DATA_DIR", data)
         .env("LARP_CACHE_DIR", cache)
+        .env("LARP_MODS_DIR", super::native_mods::folder(root))
         .env("LARP_LOG_FILE", logs.join("nativo.log"))
         .env("LARP_MNK_BINDINGS", folder.join("bindings.ini"))
         .env("LARP_DLSS_PATH", bin.join("streamline"))
@@ -222,7 +247,11 @@ pub fn command(root: &Path) -> Result<Command> {
         .env("LARP_RT", "hardware")
         // Otherwise the engine asks NVIDIA's driver to force Resizable BAR, which only an administrator may do.
         .env("LARP_PC_REBAR_PROFILE", "0")
-        .env("LARP_WEATHER_FIX", if cfg.graphics.weather_fix { "1" } else { "0" });
+        .env("LARP_WEATHER_FIX", if cfg.graphics.weather_fix { "1" } else { "0" })
+        .env("LARP_STEADY_INDIRECT_LIGHT", if steady_light(&cfg) { "1" } else { "0" });
+    if cfg.mods.clean_launch {
+        cmd.env("LARP_NO_MODS", "1");
+    }
     Ok(cmd)
 }
 
@@ -292,12 +321,30 @@ mod tests {
     }
 
     #[test]
+    fn light_is_steady_in_the_native_engine_unless_the_person_says_no() {
+        let of = |text: &str| steady_light(&LmbConfig::from_document(LmbDoc::parse(text)));
+        assert!(of("") && of("[overrides]\nLARP_STEADY_INDIRECT_LIGHT = \"1\"\n"));
+        assert!(!of("[overrides]\nLARP_STEADY_INDIRECT_LIGHT = \"0\"\n") && !of("[overrides]\nlarp_steady_indirect_light = \"off\"\n"));
+    }
+
+    #[test]
     fn a_refusal_of_the_engine_is_said_in_plain_words() {
         let (plain, why) = refusal("Motor: render nativo\nO render nativo não abriu: RTX runs without Resizable BAR, and the Native version needs it\noutra linha\n").unwrap();
         assert!(plain.contains("BIOS") && why.starts_with("RTX runs"), "{plain} {why}");
         assert!(refusal("O render nativo não abriu: Card lacks mesh shaders").unwrap().0.contains("driver"));
         assert!(refusal("O render nativo não abriu: algo novo").unwrap().1.contains("algo novo"));
         assert_eq!(refusal("Motor: render nativo\ntitle exited with 1"), None);
+    }
+
+    #[test]
+    fn fewer_people_and_cars_reach_the_native_engine_and_the_normal_amount_is_unsaid() {
+        let normal = said("");
+        assert!(!normal.contains_key("crowd_density") && !normal.contains_key("traffic_density"));
+        let fewer = said("[overrides]\nLARP_CROWD_DENSITY = \"50%\"\nLARP_TRAFFIC_DENSITY = \"25%\"\n");
+        assert_eq!((fewer["crowd_density"].as_str(), fewer["traffic_density"].as_str()), ("50%", "25%"));
+        // Back to normal, what Shinka wrote goes away.
+        let ini = merged("", &Lines::new(), &fewer);
+        assert!(!parse(&merged(&ini, &fewer, &normal)).contains_key("crowd_density"));
     }
 
     #[test]

@@ -346,28 +346,72 @@ fn a_refused_folder_explains_itself_and_offers_the_right_one() {
     assert!(!b.app.targets().iter().any(|t| t.act == Act::Play));
 }
 
+/// Answers the question on screen, which must be the expected one.
+fn confirm(b: &mut Bench, title: &str) {
+    let Some(Dialog::Confirm { title: asked, act, .. }) = b.app.dialog.clone() else { panic!("no question") };
+    assert_eq!(asked, title);
+    b.click(act);
+    assert!(b.app.dialog.is_none());
+}
+
 #[test]
-fn the_tools_folder_is_optional_and_separate_from_the_installation() {
+fn mods_come_in_and_go_without_another_launcher_in_both_engines() {
+    for native in [false, true] {
+        let mut b = bench(true);
+        if native {
+            fs::create_dir_all(b.root.join("nativo")).unwrap();
+            fs::write(b.root.join("nativo/ShinkaNativo.exe"), b"x").unwrap();
+        }
+        b.app.prefs.native = native;
+        b.app.go(Page::Mods);
+        b.draw();
+        assert_eq!(b.click(Act::PickMod(false)), Some(Effect::PickMod(false)));
+        assert_eq!(b.app.targets().iter().any(|t| t.act == Act::GetVise), !native, "the VISE is for the normal engine");
+        let from = b.root.with_file_name("Teste.asi");
+        fs::write(&from, crate::core::native_mods::tests::library()).unwrap();
+        b.app.act(Act::BringMod(from.clone()));
+        b.draw();
+        assert!(b.app.mods.as_ref().unwrap().mods.is_empty(), "nothing comes in before the answer");
+        confirm(&mut b, "Instalar este mod?");
+        let installed = b.root.join(if native { "nativo/mods/Teste.asi" } else { "bin/plugins/Teste.asi" });
+        assert!(installed.is_file() && from.is_file());
+        let id = |b: &Bench| b.app.mods.as_ref().unwrap().mods[0].id.clone();
+        let one = id(&b);
+        b.click(Act::ToggleMod(one));
+        assert!(!installed.exists() && !b.app.mods.as_ref().unwrap().mods[0].enabled);
+        let one = id(&b);
+        b.click(Act::DropMod(one));
+        confirm(&mut b, "Excluir este mod?");
+        assert!(b.app.mods.as_ref().unwrap().mods.is_empty());
+    }
+}
+
+#[test]
+fn saved_games_are_imported_and_restored_only_after_an_answer() {
     let mut b = bench(true);
-    b.app.go(Page::Home);
+    b.app.prefs.native = false;
+    let title = crate::core::native::TITLE;
+    let file = format!("data/{title}/saves/0009000000000001/jogo/a.bin");
+    let put = |root: &Path, text: &str| {
+        fs::create_dir_all(root.join(&file).parent().unwrap()).unwrap();
+        fs::write(root.join(&file), text).unwrap();
+    };
+    put(&b.root, "meu");
+    b.app.go(Page::Saves);
+    b.click(Act::BackupSaves);
+    let copy = b.app.saves.as_ref().unwrap()[0].clone();
+    assert_eq!(b.click(Act::PickGames(true)), Some(Effect::PickGames(true)));
+    let port = b.root.with_file_name("Outro");
+    put(&port, "de fora");
+    b.app.act(Act::BringGames(port));
     b.draw();
-    assert_eq!(b.app.tools, None);
-    assert!(b.app.targets().iter().any(|t| t.act == Act::Play));
-    let tools = b.root.with_file_name("ferramentas");
-    b.app.act(Act::UseTools(tools.clone()));
-    assert_eq!(b.app.tools, None);
-    fs::create_dir(&tools).unwrap();
-    fs::write(tools.join("larp-launcher.exe"), b"x").unwrap();
-    b.app.act(Act::UseTools(tools.clone()));
-    assert_eq!(b.app.root.as_ref(), Some(&b.root));
-    b.app.go(Page::Install);
-    b.click(Act::Fold);
-    assert_eq!(b.click(Act::OpenOriginal), Some(Effect::Open(tools.join("larp-launcher.exe"))));
-    assert_eq!(Prefs::load(&b.app.state).tools, Some(tools));
-    b.app.act(Act::ForgetTools);
-    b.draw();
-    assert_eq!(b.app.act(Act::OpenOriginal), None);
-    assert_eq!(Prefs::load(&b.app.state).tools, None);
+    assert_eq!(fs::read_to_string(b.root.join(&file)).unwrap(), "meu");
+    confirm(&mut b, "Trazer estes jogos salvos?");
+    assert_eq!(fs::read_to_string(b.root.join(&file)).unwrap(), "de fora");
+    b.click(Act::RestoreGames(copy));
+    confirm(&mut b, "Voltar a esta cópia?");
+    assert_eq!(fs::read_to_string(b.root.join(&file)).unwrap(), "meu");
+    assert_eq!(b.app.saves.as_ref().unwrap().len(), 3, "every change kept a copy");
 }
 
 #[test]
@@ -553,9 +597,14 @@ fn a_new_engine_shows_the_button_that_prepares_the_folder() {
         b.draw();
         assert_ne!(b.app.targets().iter().any(|t| t.act == Act::Play), outdated);
     }
-    assert_eq!(b.app.game_source(), Some(source));
+    assert_eq!(b.app.game_source(), Some(source.clone()));
     assert_eq!(b.app.act(Act::Play), None);
     assert_eq!(b.app.page, Page::Install);
+    // Without its textures the folder still knows the game, so the button is not dead.
+    b.app.own = Some(own::Own { root: b.root.clone(), missing: Vec::new(), prepared: false, outdated: false, newer: None });
+    b.app.go(Page::Install);
+    b.draw();
+    assert!(offered(&b) && b.app.game_source() == Some(source));
 }
 
 #[test]
@@ -975,6 +1024,18 @@ fn a_dismissed_suggestion_is_not_announced_again_until_asked() {
     assert!(b.app.suggested() > 0);
     b.app.act(Act::Quiet);
     assert_eq!(b.app.suggested(), 0);
+}
+
+#[test]
+fn fewer_people_is_saved_and_the_normal_amount_leaves_nothing() {
+    let mut b = bench(true);
+    for (amount, written) in [("50%", true), ("100%", false)] {
+        b.app.go(Page::Settings(Section::Experimental));
+        b.click(Act::Crowd(0, amount.into()));
+        b.click(Act::Save);
+        b.app.settle();
+        assert_eq!(b.toml().contains("LARP_CROWD_DENSITY"), written, "{}", b.toml());
+    }
 }
 
 #[test]

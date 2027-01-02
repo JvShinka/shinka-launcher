@@ -17,12 +17,7 @@ pub static BOOSTS: &[Boost] = &[
     Boost { key: "LARP_RR_TOKSVIG", on: "0", label: "Reflexos mais nítidos", about: "Tira o amaciado das superfícies lisas. Pode cintilar ao andar.", group: "Luz e reflexos" },
     Boost { key: "LARP_STREAM_OUTPUT_MIPS", on: "1", label: "Texturas na resolução da tela", about: "Com DLSS, escolhe as texturas pelo tamanho do monitor. Ruas e prédios ficam nítidos mais longe e usam mais memória da placa.", group: "Texturas" },
     Boost { key: "LARP_STREAM_SPEED_RULE", on: "off", label: "Nitidez em alta velocidade", about: "Não reduz as texturas quando o carro corre. O que está perto pode demorar a aparecer.", group: "Texturas" },
-    Boost { key: "LARP_FAST_SIM", on: "jobs", label: "Reaproveitar cálculos", about: "O processador não refaz o que não mudou. Já afundou um carro no asfalto em teste, sem ganho de FPS.", group: "Processador: cálculos do mundo" },
-    Boost { key: "LARP_FAST_SIM", on: "all", label: "Economizar no que está longe", about: "Atualiza menos o que está distante ou fora da tela. Movimento pode ficar menos suave; sem ganho de FPS no teste.", group: "Processador: cálculos do mundo" },
-    Boost { key: "LARP_FAST_SIM", on: "trial", label: "Comparar os modos (medição)", about: "Alterna entre desligado e os dois modos acima a cada poucos segundos e anota os tempos. Só para medir.", group: "Processador: cálculos do mundo" },
-    Boost { key: "LARP_SENDPREP", on: "1", label: "Placa começa mais cedo", about: "Envia metade do trabalho antes de o resto ficar pronto. No projeto original piorou o desempenho ou deu conflito.", group: "Processador: ritmo" },
     Boost { key: "LARP_CT_PRIO", on: "1", label: "Tarefas na ordem do jogo", about: "O processador cuida primeiro da simulação e depois da imagem.", group: "Processador: ritmo" },
-    Boost { key: "LARP_OPT_FENCE_WAIT", on: "1", label: "Esperar sem gastar o núcleo", about: "Libera o núcleo enquanto espera a placa. No projeto original piorou o desempenho ou deu conflito.", group: "Processador: ritmo" },
     Boost { key: "LARP_COPY_MEMO", on: "1", label: "Não repetir buscas", about: "Guarda resultados que se repetem no mesmo desenho.", group: "Processador: ritmo" },
 ];
 
@@ -50,11 +45,11 @@ mod tests {
 
     #[test]
     fn choices_of_one_key_replace_each_other() {
-        let of = |on| BOOSTS.iter().find(|b| b.key == "LARP_FAST_SIM" && b.on == on).unwrap();
+        let of = |on| Boost { key: "LARP_FAST_SIM", on, label: "", about: "", group: "" };
         let mut cfg = LmbConfig::default();
-        flip(&mut cfg, of("jobs"));
-        flip(&mut cfg, of("trial"));
-        assert!(is_on(&cfg, of("trial")) && !is_on(&cfg, of("jobs")) && cfg.overrides.len() == 1);
+        flip(&mut cfg, &of("jobs"));
+        flip(&mut cfg, &of("trial"));
+        assert!(is_on(&cfg, &of("trial")) && !is_on(&cfg, &of("jobs")) && cfg.overrides.len() == 1);
     }
 
     #[test]

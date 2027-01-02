@@ -149,15 +149,15 @@ pub static ENTRIES: &[Entry] = &[
     e("sm86_fg", "Usar o SM86", "Programa feito por terceiros que cria quadros no lugar do DLSS. Só funciona se você instalar o arquivo dele.", SM),
     e("sm86_fg_engine", "Método do SM86", "XeSS vai de 2× a 4×. DLSS vai de 2× a 6×.", SM),
     e("sm86_fg_hud", "Painel de teste do SM86", "Mostra números de atraso e ritmo do SM86 dentro do jogo.", SM),
-    e("check_on_startup", "Procurar atualizações ao abrir", "Só vale para o launcher original. O Shinka procura apenas quando você pede.", UD),
+    e("check_on_startup", "Procurar atualizações ao abrir", "O Shinka não usa esta opção. A dele fica em Instalação, no quadro Privacidade.", UD),
     e("channel", "Canal de atualização", "Estável recebe só versões finais; Experimental recebe prévias.", UD),
 ];
 
 /// The game's own parameters, in the Avançado category. An empty label means nothing reads the value.
 pub static RAW: &[Entry] = &[
-    e("async_compute_enabled", "Fila paralela da placa", "Deixa a placa calcular luz e efeitos enquanto desenha o resto. Pode render mais quadros. O jogo pede ligada, e as predefinições do Shinka respeitam isso. O efeito neste PC não foi medido.", "Trabalho da placa"),
+    e("async_compute_enabled", "Fila paralela da placa", "Deixa a placa calcular luz e efeitos enquanto desenha o resto. Pode render mais quadros, e pode fazer luz e sombra piscarem. As predefinições do Shinka desligam.", "Trabalho da placa"),
     e("transfer_queues_enabled", "Fila separada para cópias", "Deixa a placa receber texturas e dados sem parar de desenhar. O efeito neste PC não foi medido.", "Trabalho da placa"),
-    e("vrs_enabled", "Economia em áreas menos visíveis", "Desenha com menos precisão as partes da imagem que chamam menos atenção. Pode render quadros e pode borrar.", "Trabalho da placa"),
+    e("vrs_enabled", "Economia em áreas menos visíveis", "Desenha com menos precisão as partes da imagem que chamam menos atenção. Pode render quadros e pode borrar ou piscar. As predefinições do Shinka desligam.", "Trabalho da placa"),
     e("map_msaa", "Bordas lisas no mapa", "Suaviza o serrilhado das linhas do mapa.", "Trabalho da placa"),
     e("small_cull_threshold", "Esconder objetos pequenos", "Tamanho mínimo na tela para um objeto ser desenhado. 0 desenha todos.", "Trabalho da placa"),
     e("ambient_lighting_quality", "Luz ambiente", "A claridade geral que preenche as áreas sem sol direto.", "Luz e reflexos"),

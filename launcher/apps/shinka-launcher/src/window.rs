@@ -3,10 +3,8 @@
 use crate::{
     app::{Act, App, Cursor, Effect, Input, Key, Tone},
     core::{
-        launching::{Phase, Watch},
         prefs::{Prefs, adopt_profile_state, state_dir},
     },
-    leap::Leap,
     opening::{Opening, Place},
 };
 use anyhow::{Context, Result, ensure};
@@ -777,12 +775,12 @@ fn shown_path(hwnd: HWND, dialog: &IFileOpenDialog, title: PCWSTR) -> Result<Opt
     }
 }
 
-fn pick_image(hwnd: HWND) -> Result<Option<PathBuf>> {
+fn pick_file(hwnd: HWND, title: PCWSTR, kind: PCWSTR, files: PCWSTR) -> Result<Option<PathBuf>> {
     unsafe {
         let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
         dialog.SetOptions(FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST)?;
-        dialog.SetFileTypes(&[windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC { pszName: w!("Imagens"), pszSpec: w!("*.jpg;*.jpeg;*.png;*.bmp;*.webp") }])?;
-        shown_path(hwnd, &dialog, w!("Escolha a imagem da página inicial"))
+        dialog.SetFileTypes(&[windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC { pszName: kind, pszSpec: files }])?;
+        shown_path(hwnd, &dialog, title)
     }
 }
 
@@ -804,9 +802,7 @@ struct View {
     opening: Option<Opening>,
     /// Frames shown since the window took over from the opening.
     shown: Option<u32>,
-    /// "Iniciar" on its way to the whole screen.
-    leap: Option<Leap>,
-    /// The launcher goes away once the game exists and the leap, if any, covers it.
+    /// The launcher goes away once the game exists.
     hides: bool,
     /// Sent beside the clock for the match that is running.
     tray: bool,
@@ -814,7 +810,7 @@ struct View {
 
 impl View {
     fn new(app: App, surface: Surface) -> Self {
-        Self { app, surface, spec: OutputSpec::new(0, 0, 0), animating: false, last_error: String::new(), opening: None, shown: None, leap: None, hides: false, tray: false }
+        Self { app, surface, spec: OutputSpec::new(0, 0, 0), animating: false, last_error: String::new(), opening: None, shown: None, hides: false, tray: false }
     }
 
     /// Returns false while nothing can be seen.
@@ -900,33 +896,15 @@ impl View {
         }
     }
 
-    /// Grows from the button, or from the middle of the window when the match starts by itself.
-    fn leap_from(&self, button: Option<Rect>) -> Leap {
-        let (inside, screen) = (place_of(self.surface.hwnd), screen_of(self.surface.hwnd));
-        let s = inside.scale;
-        let b = button.unwrap_or_else(|| Rect::new(inside.w as f32 * 0.5 - 110.0 * s, inside.h as f32 * 0.5 - 28.0 * s, 220.0 * s, 56.0 * s));
-        let from = Rect::new((inside.x - screen.x) as f32 + b.x, (inside.y - screen.y) as f32 + b.y, b.w, b.h);
-        Leap::start(Place { scale: s, ..screen }, from, self.app.prefs.look, self.app.start.clone().unwrap_or_else(|| Watch::fixed(Phase::Launching)))
-    }
-
-    /// Follows the leap: the launcher hides under it, and it leaves with a match that did not open.
+    /// Follows the start of a match, to leave the screen to the game.
     fn follow(&mut self) {
         if !self.app.game {
             self.hides = false;
         }
-        let ended = self.leap.as_ref().is_some_and(|leap| {
-            if !self.app.game {
-                leap.leave();
-            }
-            leap.ended()
-        });
         // Until the game exists the window stays: it is where the start can still be cancelled.
-        if self.hides && self.app.phase().opened() && self.leap.as_ref().is_none_or(|l| l.covered()) {
+        if self.hides && self.app.phase().opened() {
             self.hides = false;
             self.tray = to_tray(self.surface.hwnd);
-        }
-        if ended {
-            self.leap = None;
         }
     }
 
@@ -974,12 +952,8 @@ impl View {
                 }
             }
             Effect::Launch(root, hardware) => {
-                let button = self.app.play_button();
                 self.app.launch(&root, &hardware);
                 self.hides = self.app.game && !self.app.prefs.keep_on_play;
-                if self.app.leaps() {
-                    self.leap = Some(self.leap_from(button));
-                }
             }
             Effect::Opening if self.opening.is_none() => {
                 cloak(self.surface.hwnd, true);
@@ -993,7 +967,7 @@ impl View {
                 let hwnd = self.surface.hwnd;
                 let _ = ShowWindow(hwnd, if IsZoomed(hwnd).as_bool() { SW_RESTORE } else { SW_MAXIMIZE });
             },
-            Effect::PickFolder | Effect::PickShaders | Effect::PickPlace | Effect::PickTools | Effect::PickSource | Effect::PickSaves | Effect::PickCover | Effect::PickPackage(_) => {}
+            Effect::PickFolder | Effect::PickShaders | Effect::PickPlace | Effect::PickSource | Effect::PickSaves | Effect::PickMod(_) | Effect::PickGames(_) | Effect::PickCover | Effect::PickPackage(_) => {}
         }
         false
     }
@@ -1034,14 +1008,6 @@ fn claim() -> Result<Option<Instance>> {
         }
         Ok(None)
     }
-}
-
-/// The whole monitor the window is on.
-fn screen_of(hwnd: HWND) -> Place {
-    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-    let _ = unsafe { GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut info) };
-    let r = info.rcMonitor;
-    Place { x: r.left, y: r.top, w: (r.right - r.left).max(0) as u32, h: (r.bottom - r.top).max(0) as u32, scale: 1.0 }
 }
 
 /// The inside of the window on the screen.
@@ -1151,24 +1117,30 @@ fn events() -> Result<Option<PathBuf>> {
                 }
                 Event::Changed => None,
             };
-            if let Some(kind @ (Effect::PickFolder | Effect::PickShaders | Effect::PickPlace | Effect::PickTools | Effect::PickSource | Effect::PickSaves | Effect::PickCover | Effect::PickPackage(_))) = effect {
+            if let Some(kind @ (Effect::PickFolder | Effect::PickShaders | Effect::PickPlace | Effect::PickSource | Effect::PickSaves | Effect::PickMod(_) | Effect::PickGames(_) | Effect::PickCover | Effect::PickPackage(_))) = effect {
                 let title = match kind {
-                    Effect::PickTools => w!("Escolha a pasta das ferramentas"),
+                    Effect::PickMod(_) => w!("Escolha a pasta do mod"),
                     Effect::PickShaders | Effect::PickPlace => w!("Escolha para onde levar os shaders (pode ser em outro disco)"),
                     Effect::PickPackage(ref id) if id == crate::core::setup::NEURAL => w!("Escolha a pasta onde está o nvngx_dlssnr.dll"),
                     Effect::PickPackage(_) => w!("Escolha a pasta onde está o pacote oficial"),
                     Effect::PickSource => w!("Escolha a pasta do jogo de origem (a que tem o executável e os arquivos .rpf)"),
-                    Effect::PickSaves => w!("Escolha a pasta do outro port, ou a pasta com os jogos salvos dele"),
+                    Effect::PickSaves | Effect::PickGames(_) => w!("Escolha a pasta do outro port, ou a pasta com os jogos salvos dele"),
                     _ => w!("Escolha a instalação preparada (a pasta do ShinkaJogo.exe)"),
                 };
                 // The dialog runs its own message loop, so the view must not stay borrowed.
                 drop(v);
-                let picked = if matches!(kind, Effect::PickCover) { pick_image(hwnd) } else { pick_folder(hwnd, title) };
+                let picked = match kind {
+                    Effect::PickCover => pick_file(hwnd, w!("Escolha a imagem da página inicial"), w!("Imagens"), w!("*.jpg;*.jpeg;*.png;*.bmp;*.webp")),
+                    Effect::PickMod(false) => pick_file(hwnd, w!("Escolha o arquivo do mod"), w!("Mods"), w!("*.zip;*.asi;*.dll;*.lua;*.luau;*.addon64;*.ini")),
+                    Effect::PickGames(false) => pick_file(hwnd, w!("Escolha o ZIP com os jogos salvos"), w!("Arquivos ZIP"), w!("*.zip")),
+                    _ => pick_folder(hwnd, title),
+                };
                 let mut v = view.borrow_mut();
                 match picked {
                     Ok(Some(path)) => {
                         v.app.act(match kind {
-                            Effect::PickTools => Act::UseTools(path),
+                            Effect::PickMod(_) => Act::BringMod(path),
+                            Effect::PickGames(_) => Act::BringGames(path),
                             Effect::PickSource => Act::UseSource(path),
                             Effect::PickSaves => Act::First(crate::app::first::FirstAct::UseSaves(path)),
                             Effect::PickCover => Act::UseCover(path),
@@ -1229,8 +1201,8 @@ fn events() -> Result<Option<PathBuf>> {
         // Idle windows sleep until something happens: there is no refresh timer.
         let wait = if v.opening.is_some() {
             4
-        } else if v.leap.is_some() && !v.animating {
-            40
+        } else if v.hides && !v.animating {
+            100
         } else if !visible {
             500
         } else if v.animating {

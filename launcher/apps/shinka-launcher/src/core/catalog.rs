@@ -246,7 +246,8 @@ impl Row {
 
     /// Kept by the game but read by nothing, so it is never offered.
     pub fn inert(&self) -> bool {
-        self.raw() && text_pt::inert(self.key())
+        // Shinka looks for its own updates, in Instalação: the two inherited switches change nothing.
+        if self.raw() { text_pt::inert(self.key()) } else { matches!(self.location(), ("updates", _)) }
     }
 
     pub fn location(&self) -> (&'static str, &'static str) {
@@ -521,7 +522,7 @@ mod tests {
             assert!(texts.insert(row.about), "repeated explanation: {}", row.key());
         }
         assert_eq!(text_pt::RAW.len(), RAW_BLOCK_REGISTRY.len());
-        assert_eq!(ROWS.iter().filter(|r| r.inert()).count(), 4);
+        assert_eq!(ROWS.iter().filter(|r| r.inert()).count(), 6);
         for entry in text_pt::RAW {
             assert!(index(entry.key).is_some(), "text for an unknown key: {}", entry.key);
             assert_eq!(entry.label.is_empty(), text_pt::inert(entry.key), "{}", entry.key);

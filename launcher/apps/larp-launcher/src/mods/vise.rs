@@ -273,6 +273,10 @@ pub fn install_vise_online(
             .map(|(_, h)| h.clone());
     }
 
+    ensure!(
+        expected_sha.is_some(),
+        "This VISE release has no published SHA-256, so the download cannot be checked"
+    );
     if let Some(p) = progress {
         p.store(35, Ordering::Relaxed);
     }

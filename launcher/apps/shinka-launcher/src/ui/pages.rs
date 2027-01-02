@@ -10,13 +10,14 @@ use crate::{
     app::{Act, App, Page, Typing, listed, plural},
     core::{
         boost::{self, BOOSTS},
+        crowd::{self, CROWDS},
         catalog::{Control, ROWS, Row, Section, Topic},
         install::Kind,
         optimizer::{Certainty, Profile},
         text_pt,
     },
 };
-use larp_launcher::mods::ConflictSeverity;
+use larp_launcher::mods::{ConflictSeverity, ModInventory, ViseStatus};
 use larp_ui::{primitives::{Rect, Shape}, theme::Rgba};
 
 pub const SLIDER_PAD: f32 = 9.0;
@@ -310,6 +311,42 @@ fn engine(app: &App, c: &mut Canvas, a: Rect, top: f32) -> f32 {
     y + 18.0 - top
 }
 
+/// How many people and cars, for the native engine: under Experimental, or where a search finds them.
+fn crowds(app: &App, c: &mut Canvas, a: Rect, top: f32) -> f32 {
+    let Some(s) = &app.settings else { return 0.0 };
+    let found = listed_crowds(app);
+    if found.is_empty() {
+        return 0.0;
+    }
+    let mut y = top + 12.0;
+    c.fill(Rect::new(a.x, y + 5.0, 3.0, 17.0), skin::accent(), 1.5);
+    c.text("Ruas: pessoas e carros", a.x + 13.0, y, HEAD, TEXT);
+    y += 36.0;
+    let native = app.prefs.native && app.root.as_deref().is_some_and(crate::core::native::available);
+    if !native {
+        y += c.wrap("Só vale com o render nativo ligado. O motor normal ignora esta escolha.", a.x, y, a.w, BODY, GOLD) + 8.0;
+    }
+    let options = crowd::AMOUNTS.map(|v| (v.to_owned(), if v == crowd::NORMAL { "Normal".to_owned() } else { v.to_owned() }));
+    for i in found {
+        let crowd = &CROWDS[i];
+        let w = a.w - 330.0;
+        let h = 46.0 + c.wrap_height(crowd.about, w, SMALL);
+        let r = entry(c, a, y, h);
+        c.text(crowd.label, r.x, y + 11.0, LABEL, TEXT);
+        c.wrap(crowd.about, r.x, y + 33.0, w, SMALL, MUTED);
+        widgets::segmented(c, r.right(), y + h * 0.5, 290.0, &options, crowd::amount(s.cfg(), crowd), |v| Act::Crowd(i, v));
+        y += h + 8.0;
+    }
+    y - top
+}
+
+fn listed_crowds(app: &App) -> Vec<usize> {
+    let query = plain(app.query.trim());
+    let all = query.is_empty() && app.page == Page::Settings(Section::Experimental);
+    let words = |c: &crowd::Crowd| plain(&format!("{} pessoas transito quantidade densidade", c.label));
+    (0..CROWDS.len()).filter(|&i| all || query.len() > 1 && words(&CROWDS[i]).contains(&query)).collect()
+}
+
 /// The engine's extra switches: all of them under Experimental, or the ones a search finds.
 fn boosts(app: &App, c: &mut Canvas, a: Rect, top: f32) -> f32 {
     let Some(s) = &app.settings else { return 0.0 };
@@ -377,7 +414,7 @@ fn settings(app: &App, c: &mut Canvas, a: Rect, popup: &mut Popup) -> f32 {
         return 40.0;
     }
     let rows = listed(app);
-    let extra = listed_boosts(app).len();
+    let extra = listed_boosts(app).len() + listed_crowds(app).len();
     if rows.is_empty() && extra == 0 {
         c.text("Nenhuma configuração com esse nome.", a.x, y + 10.0, HEAD, TEXT);
         c.text("Tente uma palavra só, como sombra, textura ou latência.", a.x, y + 42.0, BODY, SOFT);
@@ -409,6 +446,7 @@ fn settings(app: &App, c: &mut Canvas, a: Rect, popup: &mut Popup) -> f32 {
             h + 26.0
         });
     }
+    y += crowds(app, c, a, y);
     y += boosts(app, c, a, y);
     // Each group is a card of its own.
     let w = a.w - ROW_PAD * 2.0;
@@ -688,7 +726,11 @@ pub fn menu(app: &App, c: &mut Canvas, row: usize, anchor: Rect, open: f32) -> f
 // ---------------------------------------------------------------- tools
 
 fn mods(app: &App, c: &mut Canvas, a: Rect) -> f32 {
-    let mut y = a.y + intro(c, a, "Mods encontrados nesta instalação. Ligar, desligar e abrir uma sessão limpa funcionam aqui.");
+    let mut y = a.y + intro(c, a, if app.native_in_use() {
+        "Mods do render nativo, o motor ligado agora. Ele usa arquivos .asi e .dll. Os do motor normal ficam separados."
+    } else {
+        "Mods do motor normal, o que está ligado agora. Os do render nativo ficam separados."
+    });
     let clean = app.settings.as_ref().is_some_and(|s| s.cfg().mods.clean_launch);
     let r = entry(c, a, y, 66.0);
     c.text("Sessão limpa", r.x, y + 12.0, LABEL, TEXT);
@@ -702,14 +744,16 @@ fn mods(app: &App, c: &mut Canvas, a: Rect) -> f32 {
     for m in &inv.mods {
         let r = entry(c, a, y, 62.0);
         if c.visible(r) {
-            c.fit(&m.name, r.x, y + 10.0, r.w - 190.0, LABEL, TEXT);
-            c.fit(&format!("{}, {}", m.display_dir, larp_launcher::updater::format_bytes(m.size_bytes)), r.x, y + 32.0, r.w - 190.0, SMALL, MUTED);
+            c.fit(&m.name, r.x, y + 10.0, r.w - 210.0, LABEL, TEXT);
+            c.fit(&format!("{}, {}", m.display_dir, larp_launcher::updater::format_bytes(m.size_bytes)), r.x, y + 32.0, r.w - 210.0, SMALL, MUTED);
         }
         if m.protected {
             c.right("Protegido", r.right(), y + 22.0, SMALL, MUTED);
         } else {
             let id = 5000 + m.id.bytes().fold(7u64, |h, b| h.wrapping_mul(131).wrapping_add(b.into()));
             widgets::toggle(c, r.right(), y + 31.0, m.enabled, id, Act::ToggleMod(m.id.clone()));
+            let w = c.measure("Excluir", LABEL);
+            link(c, "Excluir", r.right() - 80.0 - w, y + 20.0, Act::DropMod(m.id.clone()));
         }
         y += 70.0;
     }
@@ -723,34 +767,48 @@ fn mods(app: &App, c: &mut Canvas, a: Rect) -> f32 {
         y += c.wrap(&conflict.title, a.x, y, a.w, LABEL, color);
         y += c.wrap(&conflict.detail, a.x, y, a.w.min(760.0), SMALL, SOFT) + 14.0;
     }
-    button_row(c, a.x, y, &[("Atualizar lista", Look::Quiet, Act::Refresh)]);
+    if app.writing() {
+        let w = button_width(c, "Trabalhando…", false);
+        disabled(c, Rect::new(a.x, y, w, 38.0), "Trabalhando…");
+    } else {
+        button_row(c, a.x, y, &[("Importar arquivo", Look::Primary, Act::PickMod(false)), ("Importar pasta", Look::Quiet, Act::PickMod(true)), ("Atualizar lista", Look::Quiet, Act::Refresh)]);
+    }
     y += 62.0;
-    y += section(c, a, y, Tint::Plain, |c, a| needs_tools(app, c, a, a.y, "Importar arquivos de mod e instalar o VISE"));
+    if !app.native_in_use() {
+        y += section(c, a, y, Tint::Plain, |c, a| vise(app, inv, c, a));
+    }
     y - a.y
 }
 
-/// Explains, only where it matters, that a function still belongs to the original launcher.
-fn needs_tools(app: &App, c: &mut Canvas, a: Rect, y: f32, what: &str) -> f32 {
-    let mut h = c.wrap(what, a.x, y, a.w, LABEL, TEXT) + 2.0;
-    let width = a.w.min(760.0);
-    let (text, label, act) = match app.tools.as_ref().filter(|t| t.launcher.is_some()) {
-        Some(t) if app.root.as_ref().is_some_and(|r| crate::core::prefs::same(r, &t.root)) => {
-            ("Ainda é feito pelo launcher original.".to_owned(), "Abrir launcher original", Act::OpenOriginal)
-        }
-        Some(t) => (
-            format!("Ainda é feito pelo launcher original, que só administra a própria pasta: {}. Ela não é a instalação em uso.", t.root.display()),
-            "Abrir launcher original",
-            Act::OpenOriginal,
-        ),
-        None => (
-            "Ainda depende do launcher original. Diretório de ferramentas não configurado. O resto do Shinka funciona sem ele.".to_owned(),
-            "Configurar ferramentas",
-            Act::Go(Page::Install),
-        ),
+/// The trainer and script host of the normal engine, made by someone else.
+fn vise(app: &App, inv: &ModInventory, c: &mut Canvas, a: Rect) -> f32 {
+    let mut h = c.wrap("VISE", a.x, a.y, a.w, LABEL, TEXT) + 2.0;
+    let version = inv.vise.version();
+    let text = match &inv.vise {
+        ViseStatus::Active { version } => format!("Versão {version}, ligado. Roda scripts e plugins dentro do jogo."),
+        ViseStatus::Paused { version } => format!("Versão {version}, desligado. Nada dele entra no jogo."),
+        ViseStatus::ForeignProxy => "Outro mod ocupa o lugar do VISE. Ao instalar, o arquivo dele ganha uma cópia.".into(),
+        ViseStatus::NotInstalled => "Não instalado. Alguns mods precisam dele para rodar scripts e plugins. É feito por outra pessoa.".into(),
     };
-    h += c.wrap(&text, a.x, y + h, width, SMALL, SOFT) + 8.0;
-    link(c, label, a.x, y + h, act);
-    h + 24.0
+    h += c.wrap(&text, a.x, a.y + h, a.w.min(760.0), SMALL, SOFT) + 12.0;
+    if app.writing() {
+        c.text("Trabalhando…", a.x, a.y + h + 8.0, BODY, MUTED);
+        return h + 38.0;
+    }
+    let mut items = vec![(if version.is_some() { "Atualizar VISE" } else { "Instalar VISE" }, Look::Quiet, Act::GetVise)];
+    if version.is_some() {
+        let on = inv.vise_active();
+        items.push((if on { "Desligar" } else { "Ligar" }, Look::Quiet, Act::SwitchVise(!on)));
+    }
+    if let Some(on) = inv.vise_menu_enabled {
+        items.push((if on { "Desligar menu" } else { "Ligar menu" }, Look::Quiet, Act::SwitchViseMenu(!on)));
+    }
+    let back = inv.vise_rollback_version.as_ref().map(|v| format!("Voltar à {v}"));
+    if let Some(label) = &back {
+        items.push((label.as_str(), Look::Quiet, Act::UndoVise));
+    }
+    button_row(c, a.x, a.y + h, &items);
+    h + 38.0
 }
 
 /// Why the last folder was refused, with the right one when it is close by.
@@ -868,42 +926,6 @@ fn own_section(app: &App, c: &mut Canvas, a: Rect, y: f32) -> f32 {
     h
 }
 
-/// The optional folder with the original launcher and the preparation tools.
-fn tools_section(app: &App, c: &mut Canvas, a: Rect, y: f32) -> f32 {
-    let mut h = 0.0;
-    c.text("Diretório de ferramentas", a.x, y + h, HEAD, TEXT);
-    h += 32.0;
-    let w = a.w.min(760.0);
-    match (&app.tools, &app.prefs.tools) {
-        (Some(t), _) => {
-            h += c.wrap(&t.root.display().to_string(), a.x, y + h, a.w, BODY, TEXT) + 4.0;
-            let mut has = Vec::new();
-            if t.launcher.is_some() {
-                has.push("launcher original".to_owned());
-            }
-            if !t.programs.is_empty() {
-                has.push(plural(t.programs.len(), "ferramenta de preparação", "ferramentas de preparação"));
-            }
-            h += c.wrap(&format!("Encontrado: {}.", has.join(" e ")), a.x, y + h, w, SMALL, SOFT) + 14.0;
-        }
-        (None, Some(p)) => {
-            h += c.wrap(&format!("{} não tem mais o launcher nem as ferramentas. Isso não impede de jogar.", p.display()), a.x, y + h, w, BODY, GOLD) + 14.0;
-        }
-        (None, None) => {
-            h += c.wrap("Não configurado. É opcional: só serve para refazer a preparação, importar mods, instalar o VISE, restaurar jogos salvos e aplicar atualizações pelo launcher original.", a.x, y + h, w, BODY, SOFT) + 14.0;
-        }
-    }
-    let mut items = vec![(if app.prefs.tools.is_some() { "Trocar pasta" } else { "Escolher ferramentas" }, Look::Quiet, Act::PickTools)];
-    if app.tools.as_ref().is_some_and(|t| t.launcher.is_some()) {
-        items.push(("Abrir launcher original", Look::Quiet, Act::OpenOriginal));
-    }
-    if app.prefs.tools.is_some() {
-        items.push(("Remover", Look::Quiet, Act::ForgetTools));
-    }
-    button_row(c, a.x, y + h, &items);
-    h + 38.0
-}
-
 /// How the game would start, resolved without starting it.
 fn start_section(app: &App, c: &mut Canvas, a: Rect, y: f32) -> f32 {
     let mut h = 0.0;
@@ -974,14 +996,19 @@ fn rescue(app: &App, c: &mut Canvas, a: Rect) -> f32 {
 }
 
 fn saves(app: &App, c: &mut Canvas, a: Rect) -> f32 {
-    let mut y = a.y + intro(c, a, "Copia os jogos salvos para uma pasta com data, dentro da instalação.");
+    let mut y = a.y + intro(c, a, if app.native_in_use() {
+        "Jogos salvos do render nativo, o motor ligado agora. Os do motor normal ficam separados. As cópias ficam em pastas com data, dentro da instalação."
+    } else {
+        "Jogos salvos do motor normal, o que está ligado agora. Os do render nativo ficam separados. As cópias ficam em pastas com data, dentro da instalação."
+    });
     let label = if app.busy("backup") { "Copiando…" } else { "Fazer cópia agora" };
     let w = button_width(c, label, false);
     let r = Rect::new(a.x, y, w, 38.0);
     if app.writing() {
         disabled(c, r, label);
     } else {
-        button(c, r, label, Look::Primary, Act::BackupSaves);
+        let items = [(label, Look::Primary, Act::BackupSaves), ("Importar pasta", Look::Quiet, Act::PickGames(true)), ("Importar ZIP", Look::Quiet, Act::PickGames(false))];
+        button_row(c, a.x, y, &items);
     }
     y += 60.0;
     match &app.saves {
@@ -995,15 +1022,16 @@ fn saves(app: &App, c: &mut Canvas, a: Rect) -> f32 {
             for path in list {
                 let r = entry(c, a, y, 48.0);
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                c.fit(&name, r.x, y + 13.0, r.w - 140.0, LABEL, TEXT);
+                c.fit(&name, r.x, y + 13.0, r.w - 240.0, LABEL, TEXT);
                 let w = c.measure("Abrir pasta", LABEL);
                 link(c, "Abrir pasta", r.right() - w, y + 13.0, Act::Open(path.clone()));
+                let back = c.measure("Restaurar", LABEL);
+                link(c, "Restaurar", r.right() - w - 28.0 - back, y + 13.0, Act::RestoreGames(path.clone()));
                 y += 56.0;
             }
         }
     }
     y += if app.saves.as_ref().is_some_and(|s| !s.is_empty()) { 10.0 } else { 40.0 };
-    y += section(c, a, y, Tint::Plain, |c, a| needs_tools(app, c, a, a.y, "Restaurar e importar jogos salvos"));
     y - a.y
 }
 
@@ -1084,10 +1112,7 @@ fn install(app: &App, c: &mut Canvas, a: Rect) -> f32 {
         }
         y += 10.0;
     }
-    y += fold(app, c, a, y, "Início do jogo, recuperação e ferramentas do pacote original");
-    if app.fold {
-        y += section(c, a, y, Tint::Plain, |c, a| tools_section(app, c, a, a.y));
-    }
+    y += fold(app, c, a, y, "Início do jogo e recuperação");
     y += section(c, a, y, Tint::Plain, |c, a| privacy(app, c, a));
     y - a.y
 }

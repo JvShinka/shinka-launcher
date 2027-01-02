@@ -326,7 +326,7 @@ fn graphics(app: &App, f: &First, c: &mut Canvas, a: Rect) {
     let gap = 12.0;
     let (w, h) = ((a.w - gap * 2.0) / 3.0, ((a.bottom() - 54.0 - 44.0 - y - gap) * 0.5).clamp(96.0, 138.0));
     let best = start.map(|s| s.preset);
-    for (i, p) in Preset::ALL.into_iter().enumerate() {
+    for (i, p) in Preset::BY_POWER.into_iter().enumerate() {
         let r = Rect::new(a.x + (w + gap) * (i % 3) as f32, y + (h + gap) * (i / 3) as f32, w, h);
         let on = f.preset == p;
         let feel = c.target(r, Act::First(FirstAct::Preset(p)));

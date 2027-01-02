@@ -9,6 +9,9 @@ use std::ffi::{OsStr, OsString};
 mod transaction;
 pub(crate) use transaction::recover_interrupted_locked;
 
+/// The folder of the saves, inside the installation, unless another one is named.
+pub const HOME: &str = "data";
+
 const MAX_ZIP_SAVE_BYTES: u64 = 64 << 20;
 const MAX_ZIP_TOTAL_BYTES: u64 = 256 << 20;
 const MAX_ZIP_ENTRIES: usize = 4096;
@@ -377,13 +380,17 @@ pub fn backup_saves_with_prefix(
     title_id: &str,
     prefix: &str,
 ) -> Result<Option<PathBuf>> {
+    backup_in(root, HOME, title_id, prefix)
+}
+
+fn backup_in(root: &Path, home: &str, title_id: &str, prefix: &str) -> Result<Option<PathBuf>> {
     ensure!(discover::valid_title_id(title_id), "Invalid title ID");
-    let saves_dir = inside(root, Path::new(&format!("data/{title_id}/saves")))?;
+    let saves_dir = inside(root, Path::new(&format!("{home}/{title_id}/saves")))?;
     let files = save_files(&saves_dir)?;
     if files.is_empty() {
         return Ok(None);
     }
-    let backups_root = inside(root, Path::new(&format!("data/{title_id}/save-backups")))?;
+    let backups_root = inside(root, Path::new(&format!("{home}/{title_id}/save-backups")))?;
     fs::create_dir_all(&backups_root)?;
     let slug = format!("{prefix}{}", timestamp_slug());
     let mut dst = backups_root.join(&slug);
@@ -402,9 +409,20 @@ pub fn backup_saves_with_prefix(
 
 /// Take the launch lock, finish any interrupted save replacement, then back up the saves.
 pub fn backup_saves_now(root: &Path, title_id: &str) -> Result<Option<PathBuf>> {
+    backup_now_in(root, HOME, title_id)
+}
+
+/// The same, for the saves kept in another folder of the installation.
+pub fn backup_now_in(root: &Path, home: &str, title_id: &str) -> Result<Option<PathBuf>> {
     let _lock = lock(root, ".launcher-start.lock").context(LAUNCH_IN_PROGRESS)?;
-    transaction::recover_interrupted_locked(root)?;
-    backup_saves(root, title_id)
+    transaction::recover_in(root, home)?;
+    backup_in(root, home, title_id, "")
+}
+
+/// Takes the launch lock and finishes a replacement that was interrupted in that folder.
+pub fn recover_now_in(root: &Path, home: &str) -> Result<usize> {
+    let _lock = lock(root, ".launcher-start.lock").context(LAUNCH_IN_PROGRESS)?;
+    transaction::recover_in(root, home)
 }
 
 /// Returns `true` if a backup directory starting with `prefix` already exists for `title_id`.
@@ -426,15 +444,26 @@ pub fn import_saves(
     source: &Path,
     merge: bool,
 ) -> Result<ImportResult> {
-    let saves_rel = import_destination(title_id)?;
+    import_saves_in(root, HOME, title_id, source, merge)
+}
+
+/// The same, for the saves kept in another folder of the installation.
+pub fn import_saves_in(
+    root: &Path,
+    home: &str,
+    title_id: &str,
+    source: &Path,
+    merge: bool,
+) -> Result<ImportResult> {
+    let saves_rel = import_destination(home, title_id)?;
     let dst_saves = inside(root, &saves_rel)?;
     if is_zip(source) {
         let mut archive = zip::ZipArchive::new(fs::File::open(source)?)?;
         let plan = plan_zip(&mut archive, title_id)?;
-        let _lock = lock_saves(root)?;
-        let mut incoming = Incoming::new(root, title_id, merge)?;
+        let _lock = lock_saves(root, home)?;
+        let mut incoming = Incoming::new(root, home, title_id, merge)?;
         incoming.stage_zip(&mut archive, &plan)?;
-        return incoming.publish(root, title_id, Replace::SameNames);
+        return incoming.publish(root, home, title_id, Replace::SameNames);
     }
     ensure!(
         source.is_dir(),
@@ -459,16 +488,16 @@ pub fn import_saves(
     for rel in &files {
         ensure_plain_path(&dst_saves, &keep.join(rel))?;
     }
-    let _lock = lock_saves(root)?;
-    let mut incoming = Incoming::new(root, title_id, merge)?;
+    let _lock = lock_saves(root, home)?;
+    let mut incoming = Incoming::new(root, home, title_id, merge)?;
     incoming.stage_folder(&layout.from, keep, &files)?;
-    incoming.publish(root, title_id, Replace::SameNames)
+    incoming.publish(root, home, title_id, Replace::SameNames)
 }
 
-fn lock_saves(root: &Path) -> Result<fs::File> {
+fn lock_saves(root: &Path, home: &str) -> Result<fs::File> {
     let guard = lock(root, ".launcher-start.lock").context(LAUNCH_IN_PROGRESS)?;
     launch::ensure_idle(root)?;
-    transaction::recover_interrupted_locked(root)?;
+    transaction::recover_in(root, home)?;
     Ok(guard)
 }
 
@@ -486,8 +515,8 @@ struct Incoming {
 }
 
 impl Incoming {
-    fn new(root: &Path, title_id: &str, merge: bool) -> Result<Self> {
-        let title_dir = inside(root, Path::new(&format!("data/{title_id}")))?;
+    fn new(root: &Path, home: &str, title_id: &str, merge: bool) -> Result<Self> {
+        let title_dir = inside(root, Path::new(&format!("{home}/{title_id}")))?;
         let saves = title_dir.join("saves");
         save_files(&saves)?;
         Ok(Self {
@@ -545,11 +574,17 @@ impl Incoming {
         Ok(())
     }
 
-    fn publish(mut self, root: &Path, title_id: &str, replace: Replace) -> Result<ImportResult> {
+    fn publish(
+        mut self,
+        root: &Path,
+        home: &str,
+        title_id: &str,
+        replace: Replace,
+    ) -> Result<ImportResult> {
         if self.staging.is_empty() {
             return Ok(self.result);
         }
-        self.result.backup_dir = backup_saves(root, title_id)?;
+        self.result.backup_dir = backup_in(root, home, title_id, "")?;
         let displaced = match replace {
             Replace::Everything => save_files(&self.saves)?,
             Replace::SameNames => {
@@ -667,10 +702,10 @@ fn zip_save_too_large(rel: &Path) -> String {
     )
 }
 
-fn import_destination(title_id: &str) -> Result<PathBuf> {
+fn import_destination(home: &str, title_id: &str) -> Result<PathBuf> {
     ensure!(discover::valid_title_id(title_id), "Invalid title ID");
     ensure!(title_id != discover::UNSET_TITLE_ID, PICK_GAME_FIRST);
-    Ok(PathBuf::from(format!("data/{title_id}/saves")))
+    Ok(PathBuf::from(format!("{home}/{title_id}/saves")))
 }
 
 fn ensure_apart(from: &Path, target: &Path) -> Result<()> {
@@ -891,8 +926,12 @@ fn strip_save_prefix(rel: &Path, _title_id: &str) -> PathBuf {
 }
 
 pub fn list_backups(root: &Path, title_id: &str) -> Result<Vec<PathBuf>> {
+    list_backups_in(root, HOME, title_id)
+}
+
+pub fn list_backups_in(root: &Path, home: &str, title_id: &str) -> Result<Vec<PathBuf>> {
     ensure!(discover::valid_title_id(title_id), "Invalid title ID");
-    let backups_root = inside(root, Path::new(&format!("data/{title_id}/save-backups")))?;
+    let backups_root = inside(root, Path::new(&format!("{home}/{title_id}/save-backups")))?;
     if !backups_root.try_exists()? {
         return Ok(Vec::new());
     }
@@ -909,24 +948,33 @@ pub fn list_backups(root: &Path, title_id: &str) -> Result<Vec<PathBuf>> {
 }
 
 pub fn restore_backup(root: &Path, title_id: &str, backup_dir: &Path) -> Result<ImportResult> {
+    restore_backup_in(root, HOME, title_id, backup_dir)
+}
+
+pub fn restore_backup_in(
+    root: &Path,
+    home: &str,
+    title_id: &str,
+    backup_dir: &Path,
+) -> Result<ImportResult> {
     ensure!(discover::valid_title_id(title_id), "Invalid title ID");
     let backups_root =
-        inside(root, Path::new(&format!("data/{title_id}/save-backups")))?.canonicalize()?;
+        inside(root, Path::new(&format!("{home}/{title_id}/save-backups")))?.canonicalize()?;
     let canon_b = backup_dir.canonicalize()?;
     ensure!(
         canon_b.parent() == Some(backups_root.as_path()),
-        "Backup must reside under data/{title_id}/save-backups"
+        "Backup must reside under {home}/{title_id}/save-backups"
     );
-    let dst_saves = inside(root, &import_destination(title_id)?)?;
+    let dst_saves = inside(root, &import_destination(home, title_id)?)?;
     ensure_apart(&canon_b, &dst_saves)?;
     let files = save_files(&canon_b).context("Cannot read this backup")?;
     ensure!(!files.is_empty(), "This backup has no save files");
-    let _lock = lock_saves(root)?;
-    let mut incoming = Incoming::new(root, title_id, false)?;
+    let _lock = lock_saves(root, home)?;
+    let mut incoming = Incoming::new(root, home, title_id, false)?;
     incoming
         .stage_folder(&canon_b, Path::new(""), &files)
         .context("Cannot read this backup")?;
-    incoming.publish(root, title_id, Replace::Everything)
+    incoming.publish(root, home, title_id, Replace::Everything)
 }
 
 #[cfg(test)]

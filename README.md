@@ -30,7 +30,8 @@ O executável não tem assinatura digital, então o Windows pode avisar que não
 
 Não apague nem mude de lugar a pasta original: o jogo continua usando os arquivos dela. Se ela mudar, o Shinka avisa e procura de novo.
 
-- **Jogos salvos**: a página **Jogo > Salvos** importa de outras instalações. O arquivo de origem nunca é alterado, e o destino ganha uma cópia de segurança antes.
+- **Jogos salvos**: a página **Jogo > Salvos** faz cópias, volta a uma cópia e importa de uma pasta ou de um ZIP. A origem nunca é alterada, e os seus ganham uma cópia antes. Cada motor tem os seus.
+- **Mods**: a página **Mods** importa arquivo, pasta ou ZIP, liga, desliga e exclui. O render nativo usa `.asi` e `.dll`. No motor normal dá para instalar também o VISE, de terceiros.
 - **Dois motores**: o pacote traz o motor normal e o render nativo. As opções experimentais só valem no motor normal. Não há medição que prove que um seja sempre mais rápido.
 - **DLSS (placas NVIDIA RTX)**: não vem no pacote. O Shinka [baixa e instala](#dlss).
 - **Atualizar**: ao abrir, o Shinka avisa se saiu uma versão nova e pergunta se quer atualizar. Com o seu sim, ele baixa, confere, instala e abre de novo. Da 1.6.0 ou anterior, feche o launcher e extraia o ZIP novo por cima da pasta antiga. Configurações e jogos salvos continuam.

@@ -3,11 +3,11 @@
 //! The requirements are the original code's own, not a guess. A direct launch goes through
 //! discover::verify_native, native_setup::recorded_state and NativeManifest::load, which read the
 //! executable, the two libraries, the manifest and its hash. None of them reads larp-launcher.exe,
-//! and tools\ is only compared when it exists. See core/tools.rs for that other, optional folder.
+//! and tools\ is only compared when it exists.
 use anyhow::Result;
 use larp_launcher::{
     discover,
-    native_setup::{self, CURRENT, GENERATIONS, NativeNames, SetupJournal},
+    native_setup::{self, CURRENT, GENERATIONS, NativeNames, PACKS_DIR, SetupJournal},
     store,
 };
 use std::{
@@ -51,7 +51,7 @@ impl Problem {
                 "Escolha a pasta preparada, a que tem {}.",
                 list(&required(&CURRENT))
             ),
-            Self::ToolsOnly => "Ela tem ferramentas de preparo, mas o jogo ainda não foi preparado nela. Escolha a pasta que tem o ShinkaJogo.exe, ou use esta como diretório de ferramentas na página Instalação.".into(),
+            Self::ToolsOnly => "Ela tem ferramentas de preparo, mas o jogo ainda não foi preparado nela. Escolha a pasta que tem o ShinkaJogo.exe.".into(),
             Self::Missing(files) => format!(
                 "A pasta parece uma instalação preparada, mas falta {}. Sem isso o jogo não abre. Esses arquivos são criados pela preparação do jogo.",
                 list(files)
@@ -95,6 +95,13 @@ fn hosted(root: &Path) -> bool {
     ["bin/larp.exe", "bin/larp-znver5.exe", "bin/larp-alderlake.exe"].iter().any(|f| root.join(f).is_file())
 }
 
+/// A launcher or the preparation tools, in the folder itself or in its `tools`.
+fn has_tools(root: &Path) -> bool {
+    let dir = root.join(native_setup::TOOLS_DIR);
+    root.join(native_setup::LAUNCHER_EXE).is_file()
+        || GENERATIONS.iter().any(|n| [n.converter, n.texture_baker, n.shader_baker].iter().any(|t| dir.join(t).is_file()))
+}
+
 /// Classifies a folder by its files alone. Reads nothing but directory entries.
 pub fn check(root: &Path) -> Result<Kind, Problem> {
     if !root.is_absolute() || !root.is_dir() {
@@ -112,7 +119,7 @@ pub fn check(root: &Path) -> Result<Kind, Problem> {
         (_, missing) if missing.is_empty() => Ok(Kind::Native),
         (found, _) if hosted(root) && !found.contains(&"larp.exe") && !found.contains(&CURRENT.exe) => Ok(Kind::Hosted),
         (found, missing) if !found.is_empty() && !is_tools => Err(Problem::Missing(missing)),
-        _ if is_tools || super::tools::examine(root).is_some() => Err(Problem::ToolsOnly),
+        _ if is_tools || has_tools(root) => Err(Problem::ToolsOnly),
         _ => Err(Problem::Unrelated),
     }
 }
@@ -171,6 +178,7 @@ pub struct Install {
     pub missing: Vec<&'static str>,
     /// Every file is there, but the preparation's own records say it did not finish.
     pub unfinished: Option<String>,
+    /// Packs that are on the disk, not only in the record of the preparation.
     pub textures: usize,
     pub textures_total: Option<usize>,
     pub backups: usize,
@@ -201,10 +209,24 @@ impl Install {
         }
     }
 
+    /// The native engine makes its own textures, so it opens without the packs.
+    pub fn ready_for(&self, native: bool) -> Ready {
+        if native && self.missing.is_empty() && self.unfinished.is_none() { Ready::Yes } else { self.ready() }
+    }
+
+    /// Only the texture packs are missing.
+    pub fn lacks_textures(&self) -> bool {
+        self.missing.is_empty() && self.unfinished.is_none() && self.why_incomplete().is_some()
+    }
+
     pub fn why_incomplete(&self) -> Option<String> {
         self.unfinished.clone().or_else(|| {
             let total = self.textures_total.filter(|t| self.textures < *t)?;
-            Some(format!("Só {} de {total} pacotes de texturas estão prontos. O jogo só abre com todos.", self.textures))
+            Some(if self.textures == 0 {
+                "As texturas do jogo não estão nesta pasta. Prepare a pasta para criar de novo.".into()
+            } else {
+                format!("Só {} de {total} pacotes de texturas estão prontos. O jogo só abre com todos.", self.textures)
+            })
         })
     }
 
@@ -300,7 +322,8 @@ pub fn inspect(root: &Path) -> Install {
         runtime: [runtime, "bin/larp.exe"].iter().find_map(|f| fact(&root.join(f))),
         missing,
         unfinished,
-        textures: journal.as_ref().map_or(0, |j| j.textures.verified.len()),
+        // The record outlives the packs when somebody clears the folder.
+        textures: journal.as_ref().map_or(0, |j| j.textures.verified.keys().filter(|name| root.join(PACKS_DIR).join(name).is_file()).count()),
         textures_total: journal.as_ref().and_then(|j| j.textures.finished.as_ref()).map(|k| k.archive_count),
         backups: store::snapshots(root).map_or(0, |s| s.len()),
     }
@@ -309,7 +332,7 @@ pub fn inspect(root: &Path) -> Install {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::{fixture, settings::Settings, tools};
+    use crate::core::{fixture, settings::Settings};
 
     #[test]
     fn a_refusal_of_the_original_code_is_said_in_portuguese() {
@@ -331,7 +354,6 @@ mod tests {
         let found = validate(&root).unwrap();
         let seen = inspect(&found);
         assert_eq!((seen.kind, seen.ready()), (Kind::Native, Ready::Yes), "{}", seen.state_text());
-        assert_eq!(tools::examine(&root), None);
         fixture::assert_unchanged(&root, &before);
         assert_eq!(suggestions(&dir.path().join("jogos/shinka/ShinkaLauncher.exe")), [found]);
     }
@@ -369,6 +391,11 @@ mod tests {
         assert!(seen.state_text().starts_with("Instalação incompleta. Um arquivo do motor foi trocado"), "{}", seen.state_text());
         let half = Install { textures: 10, textures_total: Some(57), ..Default::default() };
         assert!(half.state_text().contains("10 de 57"));
+        let cleared = Install { textures_total: Some(57), ..Default::default() };
+        assert_eq!((cleared.ready(), cleared.ready_for(true), cleared.ready_for(false)), (Ready::Incomplete, Ready::Yes, Ready::Incomplete));
+        assert!(cleared.lacks_textures() && cleared.state_text().contains("Prepare a pasta"));
+        let broken = Install { unfinished: Some("x".into()), ..cleared };
+        assert!(broken.ready_for(true) == Ready::Incomplete && !broken.lacks_textures());
     }
 
     #[test]

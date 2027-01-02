@@ -2,6 +2,8 @@
 use crate::{
     core::{
         boost::{self, BOOSTS},
+        crowd::{self, CROWDS},
+        content,
         catalog::{self, Control, ROWS, Section, Topic, index},
         guard::{self, Block, Refused},
         health,
@@ -21,7 +23,6 @@ use crate::{
         shaders::{self, Shaders},
         speed::Speed,
         settings::{self, Settings},
-        tools::{self, Tools},
         update::{self, Update},
     },
     ui::{
@@ -35,12 +36,13 @@ use crate::{
     },
 };
 use anyhow::Result;
+use larp_settings::lmb_config::LmbConfig;
 use larp_launcher::{
     discover, frontier,
-    native_setup::{NativeNames, ProcessRunner, SetupCancelled},
-    mods::{ModInventory, inventory},
+    native_setup::{self, ProcessRunner, SetupCancelled},
+    mods::{ModEntry, ModInventory},
     preflight::HealthReport,
-    report, saves,
+    report,
     store::{self, SnapshotInfo},
 };
 use larp_settings_core::toml::LmbDoc;
@@ -209,9 +211,6 @@ pub enum Act {
     ConfirmRestore(String),
     PickFolder,
     Use(PathBuf),
-    PickTools,
-    UseTools(PathBuf),
-    ForgetTools,
     /// Looks for the game in the disks of this PC.
     FindGame,
     /// Opens the first steps again.
@@ -226,8 +225,24 @@ pub enum Act {
     Play,
     /// Gives up a start before the game's process exists.
     StopStart,
-    OpenOriginal,
     Open(PathBuf),
+    /// Chooses a mod: a folder, or else a file.
+    PickMod(bool),
+    BringMod(PathBuf),
+    ConfirmMod(PathBuf),
+    DropMod(String),
+    ConfirmDropMod(String),
+    GetVise,
+    ConfirmVise,
+    UndoVise,
+    SwitchVise(bool),
+    SwitchViseMenu(bool),
+    /// Chooses saved games to bring: a folder, or else a ZIP.
+    PickGames(bool),
+    BringGames(PathBuf),
+    ConfirmGames(PathBuf),
+    RestoreGames(PathBuf),
+    ConfirmRestoreGames(PathBuf),
     Refresh,
     ReduceMotion,
     /// One change to the launcher's appearance.
@@ -259,6 +274,8 @@ pub enum Act {
     Unignore,
     /// A performance switch, by its place in `BOOSTS`.
     Boost(usize),
+    /// How many people or cars, by its place in `CROWDS`.
+    Crowd(usize, String),
     PickCover,
     UseCover(PathBuf),
     BundledCover,
@@ -308,9 +325,11 @@ pub enum Effect {
     PickShaders,
     /// The folder for the shaders, in the first steps.
     PickPlace,
-    PickTools,
     PickSource,
     PickSaves,
+    /// Whether a folder is chosen instead of a file.
+    PickMod(bool),
+    PickGames(bool),
     PickCover,
     /// The folder with the official package of a component.
     PickPackage(String),
@@ -418,10 +437,12 @@ enum Done {
     /// How many changes wait, and how many of them the open game took.
     Live(usize, usize),
     Health(Box<Result<HealthReport, String>>, Vec<frontier::Guardrail>),
-    Mods(Box<ModInventory>),
-    ModChanged(Result<Box<ModInventory>, anyhow::Error>),
-    Saves(Vec<PathBuf>),
-    SavesBackup(Result<Option<PathBuf>, anyhow::Error>, Vec<PathBuf>),
+    /// The flag in these tells which engine the list is from.
+    Mods(Box<ModInventory>, bool),
+    ModChanged(Result<String>, Box<ModInventory>, bool),
+    Saves(Vec<PathBuf>, bool),
+    SavesBackup(Result<Option<PathBuf>, anyhow::Error>, Vec<PathBuf>, bool),
+    SavesChanged(Result<String>, Vec<PathBuf>, bool),
     /// The flag: nobody asked, so only a newer version is worth a word.
     Update(Result<Update, String>, bool),
     Updated(Result<usize>),
@@ -503,7 +524,6 @@ pub struct App {
     pub install: Option<Install>,
     /// The last folder that could not be used, shown until another one is.
     pub refused: Option<Refusal>,
-    pub tools: Option<Tools>,
     /// The folder Shinka runs from, when it is a complete package.
     pub own: Option<Own>,
     pub source: Option<PathBuf>,
@@ -638,7 +658,6 @@ impl App {
             nvidia: nvidia::Files::default(),
             install: None,
             refused: None,
-            tools: prefs.tools.as_deref().and_then(tools::examine),
             own: None,
             source: None,
             games: None,
@@ -1204,15 +1223,24 @@ impl App {
                 self.health = Some(*report);
                 self.guardrails = guardrails;
             }
-            Done::Mods(inv) => self.mods = Some(*inv),
-            Done::ModChanged(Ok(inv)) => {
-                self.mods = Some(*inv);
-                self.say(Tone::Good, "Mod atualizado.");
+            Done::Mods(inv, native) => self.show_mods(inv, native),
+            Done::ModChanged(result, inv, native) => {
+                self.show_mods(inv, native);
+                match result {
+                    Ok(text) => self.say(Tone::Good, text),
+                    Err(e) => self.fail("Os mods não mudaram", &e),
+                }
             }
-            Done::ModChanged(Err(e)) => self.fail("O mod não mudou", &e),
-            Done::Saves(list) => self.saves = Some(list),
-            Done::SavesBackup(result, list) => {
-                self.saves = Some(list);
+            Done::Saves(list, native) => self.show_saves(list, native),
+            Done::SavesChanged(result, list, native) => {
+                self.show_saves(list, native);
+                match result {
+                    Ok(text) => self.say(Tone::Good, text),
+                    Err(e) => self.fail("Os jogos salvos não mudaram", &e),
+                }
+            }
+            Done::SavesBackup(result, list, native) => {
+                self.show_saves(list, native);
                 match result {
                     Ok(Some(_)) => self.say(Tone::Good, "Cópia dos jogos salvos feita."),
                     Ok(None) => self.say(Tone::Info, "Nenhum jogo salvo para copiar nesta instalação."),
@@ -1309,16 +1337,64 @@ impl App {
         self.dialog = Some(Dialog::Neural { ready });
     }
 
+    /// The engine the next match opens with, when it is in this folder.
+    pub fn native_in_use(&self) -> bool {
+        self.prefs.native && self.root.as_deref().is_some_and(crate::core::native::available)
+    }
+
+    /// A list of the other engine came too late: this one's is read instead.
+    fn show_mods(&mut self, inv: Box<ModInventory>, native: bool) {
+        self.mods = (native == self.native_in_use()).then_some(*inv);
+        if self.mods.is_none() {
+            self.enter();
+        }
+    }
+    fn show_saves(&mut self, list: Vec<PathBuf>, native: bool) {
+        self.saves = (native == self.native_in_use()).then_some(list);
+        if self.saves.is_none() {
+            self.enter();
+        }
+    }
+
+    /// Changes the mods of the engine in use and reads the list again, whatever happened.
+    fn mod_work(&mut self, work: impl FnOnce(&Path, &LmbConfig, bool) -> Result<String> + Send + 'static) {
+        self.dialog = None;
+        if let (Some(root), Some(s)) = (self.root.clone(), &self.settings) {
+            let (writable, cfg, native) = (self.writable(), s.cfg().clone(), self.native_in_use());
+            self.spawn("mod", move || {
+                let result = guard::permit(&root, writable).and_then(|_permit| work(&root, &cfg, native));
+                Done::ModChanged(result, Box::new(content::mods(&root, &cfg, native)), native)
+            });
+        }
+    }
+
+    fn save_work(&mut self, work: impl FnOnce(&Path, bool) -> Result<String> + Send + 'static) {
+        self.dialog = None;
+        if let Some(root) = self.root.clone() {
+            let (writable, native) = (self.writable(), self.native_in_use());
+            self.spawn("backup", move || {
+                let result = guard::permit(&root, writable).and_then(|_permit| work(&root, native));
+                Done::SavesChanged(result, content::backups(&root, native), native)
+            });
+        }
+    }
+
+    fn mod_named(&self, id: &str) -> Option<ModEntry> {
+        self.mods.as_ref()?.mods.iter().find(|m| m.id == id && !m.protected).cloned()
+    }
+
     /// Loads what a page needs when it opens.
     fn enter(&mut self) {
         let (Some(root), Some(settings)) = (self.root.clone(), &self.settings) else { return };
         let cfg = settings.cfg().clone();
         match self.page {
             Page::Mods if self.mods.is_none() => {
-                self.spawn("mods", move || Done::Mods(Box::new(inventory::scan(&root, &cfg, None))));
+                let native = self.native_in_use();
+                self.spawn("mods", move || Done::Mods(Box::new(content::mods(&root, &cfg, native)), native));
             }
             Page::Saves if self.saves.is_none() => {
-                self.spawn("saves", move || Done::Saves(save_backups(&root)));
+                let native = self.native_in_use();
+                self.spawn("saves", move || Done::Saves(content::backups(&root, native), native));
             }
             Page::Home if self.health.is_none() => self.diagnose(),
             Page::Optimize => self.replan(),
@@ -1341,7 +1417,7 @@ impl App {
 
     /// What the last check found, in Portuguese. None while there is none.
     pub fn health_lines(&self) -> Option<Result<Vec<health::Line>, String>> {
-        let native = self.prefs.native && self.root.as_deref().is_some_and(crate::core::native::available);
+        let native = self.native_in_use();
         Some(self.health.as_ref()?.as_ref().map(|r| {
             let mut lines = health::lines(r, &self.guardrails, self.machine.as_ref().and_then(|m| m.hw.developer_mode));
             lines.retain(|l| !(native && l.id == "rt_gi_ultra"));
@@ -1591,16 +1667,6 @@ impl App {
                 Ok(root) => self.open_install(root),
                 Err(refusal) => self.refuse(refusal),
             },
-            Act::PickTools => return Some(Effect::PickTools),
-            Act::UseTools(path) => match tools::examine(&path) {
-                Some(found) => {
-                    self.log(&format!("Diretório de ferramentas: {}", path.display()));
-                    self.prefs.tools = Some(path);
-                    self.tools = Some(found);
-                    self.store_prefs();
-                }
-                None => self.say(Tone::Bad, format!("{} não tem ferramentas que o Shinka reconheça.", path.display())),
-            },
             Act::FindGame if !locked => {
                 let own = self.own.as_ref().map_or_else(PathBuf::new, |o| o.root.clone());
                 self.find_game(self.places.clone().unwrap_or_else(|| games::usual(&own)));
@@ -1636,11 +1702,6 @@ impl App {
                     p.cancel.store(true, Ordering::Relaxed);
                 }
             }
-            Act::ForgetTools => {
-                self.prefs.tools = None;
-                self.tools = None;
-                self.store_prefs();
-            }
             Act::AllowWrites | Act::ForbidWrites => {
                 self.dialog = None;
                 if let Some(root) = self.root.clone() {
@@ -1662,9 +1723,6 @@ impl App {
                 } else if self.game {
                     self.say(Tone::Info, "O jogo já está aberto. Feche por dentro dele.");
                 }
-            }
-            Act::OpenOriginal => {
-                return self.tools.as_ref().and_then(|t| t.launcher.clone()).map(Effect::Open);
             }
             Act::Open(path) => return Some(Effect::Open(path)),
             Act::Refresh => {
@@ -1710,6 +1768,10 @@ impl App {
             Act::Native => {
                 self.prefs.native = !self.prefs.native;
                 self.store_prefs();
+                // Each engine has its own.
+                self.mods = None;
+                self.saves = None;
+                self.enter();
             }
             Act::MemoryOnPlay => {
                 self.prefs.keep_memory = !self.prefs.keep_memory;
@@ -1764,6 +1826,11 @@ impl App {
             Act::Boost(i) if !locked => {
                 if let (Some(b), Some(s)) = (BOOSTS.get(i), &mut self.settings) {
                     s.edit(|cfg| boost::flip(cfg, b));
+                }
+            }
+            Act::Crowd(i, amount) if !locked => {
+                if let (Some(c), Some(s)) = (CROWDS.get(i), &mut self.settings) {
+                    s.edit(|cfg| crowd::set(cfg, c, &amount));
                 }
             }
             Act::PickCover => return Some(Effect::PickCover),
@@ -1828,24 +1895,74 @@ impl App {
             }
             Act::BackupSaves if !locked => {
                 if let Some(root) = self.root.clone() {
-                    let writable = self.writable();
+                    let (writable, native) = (self.writable(), self.native_in_use());
                     self.spawn("backup", move || {
-                        let result = guard::permit(&root, writable)
-                            .and_then(|_permit| saves::backup_saves_now(&root, &discover::title_id(&root, None)));
-                        Done::SavesBackup(result, save_backups(&root))
+                        let result = guard::permit(&root, writable).and_then(|_permit| content::back_up(&root, native));
+                        Done::SavesBackup(result, content::backups(&root, native), native)
                     });
                 }
             }
-            Act::ToggleMod(id) if !locked => {
-                let entry = self.mods.as_ref().and_then(|m| m.mods.iter().find(|m| m.id == id)).cloned();
-                if let (Some(root), Some(entry), Some(s)) = (self.root.clone(), entry, &self.settings) {
-                    let (writable, cfg) = (self.writable(), s.cfg().clone());
-                    self.spawn("mod", move || {
-                        Done::ModChanged(guard::permit(&root, writable).and_then(|_permit| {
-                            inventory::toggle_mod(&root, &entry)?;
-                            Ok(Box::new(inventory::scan(&root, &cfg, None)))
-                        }))
+            Act::PickGames(folder) if !locked => return Some(Effect::PickGames(folder)),
+            Act::BringGames(path) if !locked => {
+                self.dialog = Some(Dialog::Confirm {
+                    title: "Trazer estes jogos salvos?".into(),
+                    body: format!("Eles vêm de {}. O Shinka copia os seus antes, e os que tiverem o mesmo nome são trocados. Lá nada muda.", path.display()),
+                    yes: "Trazer",
+                    act: Act::ConfirmGames(path),
+                });
+            }
+            Act::ConfirmGames(path) if !locked => self.save_work(move |root, native| content::bring(root, &path, native)),
+            Act::RestoreGames(path) if !locked => {
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                self.dialog = Some(Dialog::Confirm {
+                    title: "Voltar a esta cópia?".into(),
+                    body: format!("Os jogos salvos voltam a ser os da cópia {name}. Os de agora ganham uma cópia antes, então dá para voltar."),
+                    yes: "Restaurar",
+                    act: Act::ConfirmRestoreGames(path),
+                });
+            }
+            Act::ConfirmRestoreGames(path) if !locked => self.save_work(move |root, native| content::restore(root, &path, native)),
+            Act::PickMod(folder) if !locked => return Some(Effect::PickMod(folder)),
+            Act::BringMod(path) if !locked => {
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                self.dialog = Some(Dialog::Confirm {
+                    title: "Instalar este mod?".into(),
+                    body: format!("{name}. Um mod é um programa que roda dentro do jogo, com acesso ao seu PC. O Shinka não tem como dizer se ele é seguro, então instale só o que vem de quem você confia."),
+                    yes: "Instalar",
+                    act: Act::ConfirmMod(path),
+                });
+            }
+            Act::ConfirmMod(path) if !locked => self.mod_work(move |root, cfg, native| content::import(root, &path, cfg, native)),
+            Act::DropMod(id) if !locked => {
+                if let Some(entry) = self.mod_named(&id) {
+                    self.dialog = Some(Dialog::Confirm {
+                        title: "Excluir este mod?".into(),
+                        body: format!("{} sai do PC e não dá para desfazer. Para só parar de usar, desligue o mod.", entry.name),
+                        yes: "Excluir",
+                        act: Act::ConfirmDropMod(id),
                     });
+                }
+            }
+            Act::ConfirmDropMod(id) if !locked => {
+                if let Some(entry) = self.mod_named(&id) {
+                    self.mod_work(move |root, _, native| content::remove(root, &entry, native).map(|()| "Mod excluído.".into()));
+                }
+            }
+            Act::GetVise if !locked => {
+                self.dialog = Some(Dialog::Confirm {
+                    title: "Baixar e instalar o VISE?".into(),
+                    body: "O VISE é feito por outra pessoa e vem da página dela no GitHub (letilav0/VISE). Ele roda dentro do jogo. O Shinka confere se o arquivo chegou inteiro e guarda a versão atual para você poder voltar.".into(),
+                    yes: "Baixar e instalar",
+                    act: Act::ConfirmVise,
+                });
+            }
+            Act::ConfirmVise if !locked => self.mod_work(|root, cfg, _| content::install_vise(root, cfg, &larp_launcher::updater::WinHttpClient)),
+            Act::UndoVise if !locked => self.mod_work(|root, cfg, _| content::undo_vise(root, cfg)),
+            Act::SwitchVise(on) if !locked => self.mod_work(move |root, _, _| content::switch_vise(root, on)),
+            Act::SwitchViseMenu(on) if !locked => self.mod_work(move |root, _, _| content::switch_vise_menu(root, on)),
+            Act::ToggleMod(id) if !locked => {
+                if let Some(entry) = self.mod_named(&id) {
+                    self.mod_work(move |root, _, native| content::toggle(root, &entry, native).map(|()| "Mod atualizado.".into()));
                 }
             }
             Act::CleanLaunch if !locked => {
@@ -1934,10 +2051,9 @@ impl App {
     /// The game folder the user chose, or the one the other installation came from.
     pub fn game_source(&self) -> Option<PathBuf> {
         self.source.clone().or_else(|| {
-            // A folder that was prepared before already knows where its game came from.
-            let from = if self.outdated() { self.own.as_ref()?.root.clone() } else { self.donor()? };
-            let text = std::fs::read_to_string(from.join(NativeNames::of_install(&from).game_dir)).ok()?;
-            Some(PathBuf::from(text.lines().next()?.trim())).filter(|p| p.is_absolute())
+            // A folder that was prepared before already knows where its game came from, also after its textures are gone.
+            let own = self.own.as_ref().and_then(|o| native_setup::recorded_source(&o.root));
+            own.or_else(|| native_setup::recorded_source(&self.donor()?))
         })
     }
 
@@ -1984,6 +2100,12 @@ impl App {
     }
 
     /// Whether the package has another engine than the one the game was prepared with.
+    /// Whether the chosen engine can open the game from this folder.
+    pub fn ready(&self) -> Option<install::Ready> {
+        let native = self.prefs.native && self.root.as_deref().is_some_and(crate::core::native::available);
+        self.install.as_ref().map(|i| i.ready_for(native))
+    }
+
     pub fn outdated(&self) -> bool {
         self.in_own_folder() && self.own.as_ref().is_some_and(|o| o.outdated)
     }
@@ -2112,7 +2234,7 @@ impl App {
             self.say(Tone::Bad, "Salve ou descarte as mudanças antes de iniciar.");
             return None;
         }
-        let state = self.install.as_ref().map(|i| (i.ready() == install::Ready::Yes, i.state_text()));
+        let state = self.install.as_ref().map(|i| (self.ready() == Some(install::Ready::Yes), i.state_text()));
         match state {
             Some((true, _)) if !self.game => {}
             Some((false, why)) => {
@@ -2677,15 +2799,6 @@ impl App {
         (high, hits.map(|t| (t.rect, t.act == Act::Maximize)).collect())
     }
 
-    /// The button that starts the match, in pixels of the window.
-    pub fn play_button(&self) -> Option<Rect> {
-        self.targets.iter().find(|t| t.act == Act::Play).map(|t| t.rect)
-    }
-    /// Whether the start of a match is animated.
-    pub fn leaps(&self) -> bool {
-        self.game && !self.motion.reduce
-    }
-
     pub fn packet(&self) -> &FramePacket {
         &self.packet
     }
@@ -2729,10 +2842,6 @@ pub fn check_id(title: &str) -> String {
 
 pub fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
-}
-
-fn save_backups(root: &Path) -> Vec<PathBuf> {
-    saves::list_backups(root, &discover::title_id(root, None)).unwrap_or_default()
 }
 
 /// The part of the project's diagnosis that writes nothing.

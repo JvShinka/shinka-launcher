@@ -1,9 +1,8 @@
-//! Shinka Launcher. Runs beside the original launcher and shares only the installation's files.
+//! Shinka Launcher. It needs no other launcher.
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 mod app;
 mod core;
 mod ui;
-mod leap;
 mod opening;
 mod window;
 
@@ -29,8 +28,6 @@ fn status(root: &Path) -> Result<()> {
     let root = install::validate(root)?;
     let seen = install::inspect(&root);
     println!("{}\n{}\n{seen:#?}", root.display(), seen.state_text());
-    let tools = prefs::Prefs::load(&prefs::state_dir()?).tools;
-    println!("Diretório de ferramentas: {}", tools.map_or("não configurado (opcional)".into(), |p| p.display().to_string()));
     println!("Atividade: {:?}", guard::activity(&root));
     println!("Diferenças ao carregar: {:?}", Settings::load(&root)?.dirty());
     Ok(())

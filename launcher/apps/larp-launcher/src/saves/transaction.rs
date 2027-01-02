@@ -182,7 +182,11 @@ impl Transaction {
 }
 
 pub(crate) fn recover_interrupted_locked(root: &Path) -> Result<usize> {
-    let data = inside(root, Path::new("data"))?;
+    recover_in(root, HOME)
+}
+
+pub(super) fn recover_in(root: &Path, home: &str) -> Result<usize> {
+    let data = inside(root, Path::new(home))?;
     let mut recovered = 0;
     for title_dir in child_dirs(&data) {
         if hex_name(&title_dir, 8).is_none() || no_link(&title_dir).is_err() {

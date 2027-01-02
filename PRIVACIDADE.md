@@ -41,6 +41,7 @@ Quando você clica, e em dois casos sem clique: ao abrir o launcher, para saber 
 | Procurar atualizações (sem clique ao abrir) | `api.github.com` | A lista de versões publicadas |
 | Atualizar agora | `github.com` | O pacote novo do Shinka, conferido antes de instalar |
 | Instalar ou baixar | `github.com`, `api.nuget.org`, `aka.ms` e os sites de driver da NVIDIA, da AMD ou da Intel | O arquivo do fabricante, conferido antes de usar |
+| Instalar ou atualizar o VISE | `github.com` | O arquivo do autor do VISE, conferido antes de usar |
 | Ver o driver mais novo (sem clique) | O site do fabricante da sua placa. A NVIDIA recebe o modelo da placa e a versão do Windows, como na página de drivers dela | O número da versão e o endereço do instalador |
 | Abrir uma página oficial | O seu navegador | A página do fabricante |
 | Enviar ao desenvolvedor e Abrir a página | O seu navegador, em `github.com` | Uma página em branco. O Shinka não preenche nem anexa nada |
@@ -57,7 +58,7 @@ Para o desenvolvedor receber, você anexa o arquivo na página do projeto no Git
 
 ## Como remover
 
-1. Copie os seus jogos salvos, se quiser guardá-los. Eles ficam na pasta `data` do jogo preparado.
+1. Copie os seus jogos salvos, se quiser guardá-los. Os do motor normal ficam na pasta `data` do jogo preparado, e os do render nativo em `nativo\dados`.
 2. Apague a pasta do Shinka. Ele não instala serviço nem tarefa agendada.
 3. Apague `%LOCALAPPDATA%\ShinkaLauncher`, se existir.
 4. Se quiser, apague as duas entradas do registro citadas acima. Elas não fazem nada sem o jogo.

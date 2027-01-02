@@ -100,8 +100,6 @@ pub struct Prefs {
     pub schema: u32,
     pub selected: Option<PathBuf>,
     pub installs: Vec<Known>,
-    /// A folder with the preparation tools. Optional, and never the installation itself.
-    pub tools: Option<PathBuf>,
     pub reduce_motion: bool,
     /// The launcher appears at once, without its opening.
     pub no_opening: bool,

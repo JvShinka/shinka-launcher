@@ -12,6 +12,7 @@ use larp_settings_core::{
 pub enum Preset {
     HighEnd,
     Ps5Pro,
+    Original,
     SeriesX,
     SeriesS,
     Performance,
@@ -20,8 +21,11 @@ pub enum Preset {
 
 type Values = &'static [(&'static str, &'static str)];
 
-/// The game asks for this queue on; the presets of the project turn it off.
-const ALL: Values = &[("async_compute_enabled", "default")];
+/// What every preset shares. The version of LarpMoreBetter that did not flicker here (0.8.1) ran without
+/// either: the parallel queue races with the picture, and the shading of whole blocks blurs it.
+const ALL: Values = &[("async_compute_enabled", "off"), ("vrs_enabled", "off")];
+/// Experiments that change the picture. The preset that repeats the 0.8.1 runs without them.
+const IMAGE_TRIALS: [&str; 4] = ["LARP_GI_RESPONSE", "LARP_RR_TOKSVIG", "LARP_RR_SPECULAR_MOTION", "LARP_STREAM_OUTPUT_MIPS"];
 
 /// Everything at the top. What is lower has a known defect at Ultra: trees and sand flicker, and the
 /// engine refuses trees, distant stand-ins and light through leaves above the game's own value.
@@ -54,20 +58,10 @@ const PS5_PRO: Values = &[
     ("sharpening", "0.2"),
     ("local_shadow_quality", "high"),
     ("timecycle_quality", "high"),
-    ("max_tex_upgrades_per_frame", "40"),
-    ("tex_lod_scale_mat_high", "0.5"),
-    ("tex_lod_scale_mat_med", "1"),
-    ("tex_lod_scale_mat_low", "2"),
-    ("tex_lod_scale_buildings", "2"),
-    ("tex_lod_scale_objects", "2"),
-    ("tex_lod_scale_hd", "2"),
-    ("tex_lod_scale_orphan_hd", "2"),
-    ("tex_lod_scale_lod", "4"),
-    ("tex_lod_scale_slod1", "8"),
-    ("tex_lod_scale_slod2", "16"),
-    ("tex_lod_scale_slod3", "32"),
-    ("tex_lod_scale_slod4", "64"),
+    // Texture distances stay as the game sets them: twice as far keeps textures coming and going.
 ];
+/// The project's own values are the ones the 0.8.1 was played with. Only the scale differs.
+const ORIGINAL: Values = &[("upscaler_mode", "ultra-quality")];
 const SERIES_X: Values = &[("ray_reconstruction", "on"), ("sharpening", "0.2")];
 const SERIES_S: Values = &[("sharpening", "0.2"), ("latency_mode", "reflex_boost")];
 /// Smaller textures fit in 8 GB. The project's fixed budget left the game without pause or saves here.
@@ -138,13 +132,16 @@ const BASIC: Values = &[
 
 impl Preset {
     /// Best image first.
-    pub const ALL: [Self; 6] = [Self::HighEnd, Self::Ps5Pro, Self::SeriesX, Self::SeriesS, Self::Performance, Self::Basic];
+    pub const ALL: [Self; 7] = [Self::HighEnd, Self::Ps5Pro, Self::Original, Self::SeriesX, Self::SeriesS, Self::Performance, Self::Basic];
+    /// The ones chosen by how strong the PC is, from the heaviest.
+    pub const BY_POWER: [Self; 6] = [Self::HighEnd, Self::Ps5Pro, Self::SeriesX, Self::SeriesS, Self::Performance, Self::Basic];
 
     /// The name in `meta.profile`. They are the ones the runtime knows.
     pub fn id(self) -> &'static str {
         match self {
             Self::HighEnd => "high_end_pc",
             Self::Ps5Pro => "ps5_pro",
+            Self::Original => "original_081",
             Self::SeriesX => "series_x",
             Self::SeriesS => "series_s",
             Self::Performance => "low_spec_8gb",
@@ -158,6 +155,7 @@ impl Preset {
         match self {
             Self::HighEnd => "PC de ponta",
             Self::Ps5Pro => "PS5 Pro",
+            Self::Original => "Imagem do 0.8.1",
             Self::SeriesX => "Series X",
             Self::SeriesS => "Series S",
             Self::Performance => "Desempenho",
@@ -169,6 +167,7 @@ impl Preset {
         match self {
             Self::HighEnd => "Tudo no ultra, em resolução nativa. O mais bonito e o mais pesado.",
             Self::Ps5Pro => "Qualidade alta em tudo, com reflexos limpos. Upscaling em Ultra qualidade.",
+            Self::Original => "Os valores do LarpMoreBetter 0.8.1, sem opções experimentais. Para quem vê a imagem piscar.",
             Self::SeriesX => "Meio-termo entre imagem e quadros. Upscaling em Qualidade.",
             Self::SeriesS => "Mais leve, sem Ray Reconstruction. Upscaling em Equilibrado.",
             Self::Performance => "Para placas de 8 GB ou para ganhar quadros. Upscaling em Desempenho.",
@@ -178,6 +177,7 @@ impl Preset {
     fn base(self) -> &'static str {
         match self {
             Self::Basic => "series_s",
+            Self::Original => "ps5_pro",
             other => other.id(),
         }
     }
@@ -185,6 +185,7 @@ impl Preset {
         match self {
             Self::HighEnd => HIGH_END,
             Self::Ps5Pro => PS5_PRO,
+            Self::Original => ORIGINAL,
             Self::SeriesX => SERIES_X,
             Self::SeriesS => SERIES_S,
             Self::Performance => PERFORMANCE,
@@ -212,7 +213,12 @@ impl Preset {
         out
     }
 
+    /// Whether the document is this preset and, for the 0.8.1 one, runs no experiment on the picture.
     pub fn matches(self, doc: &LmbDoc) -> bool {
+        self.fits(doc) && (self != Self::Original || IMAGE_TRIALS.iter().all(|k| doc.get("overrides", k).is_none()))
+    }
+    /// Whether every setting of the image has the value of this preset.
+    pub fn fits(self, doc: &LmbDoc) -> bool {
         let target = self.target(doc);
         ROWS.iter().filter(|r| r.quality() && !r.inert()).all(|r| r.value(doc) == r.value(&target))
     }
@@ -225,6 +231,10 @@ impl Preset {
     /// Writes the name of the preset, the way the shared launcher does.
     pub fn sign(self, cfg: &mut LmbConfig) {
         cfg.edit_document(|doc| {
+            if self == Self::Original {
+                IMAGE_TRIALS.iter().for_each(|k| drop(doc.remove("overrides", k)));
+                doc.remove_empty_section("overrides");
+            }
             doc.set("meta", "profile", self.id());
             doc.set("meta", "launcher_preset", self.id());
             let mark = settings_fingerprint(doc);
@@ -251,7 +261,7 @@ pub fn active(doc: &LmbDoc) -> &'static str {
 
 /// Brings back from `personal` everything the presets own, and its name. The rest of `doc` stays.
 pub fn bring_back(doc: &mut LmbDoc, personal: &LmbDoc) {
-    let mut sections: Vec<&str> = ROWS.iter().map(|r| r.location().0).chain(["meta", "raw_block"]).collect();
+    let mut sections: Vec<&str> = ROWS.iter().map(|r| r.location().0).chain(["meta", "raw_block", "overrides"]).collect();
     sections.sort_unstable();
     sections.dedup();
     let mut keys: Vec<(&str, String)> = ["profile", "launcher_preset", "launcher_preset_settings"].map(|k| ("meta", k.to_owned())).into();
@@ -262,6 +272,7 @@ pub fn bring_back(doc: &mut LmbDoc, personal: &LmbDoc) {
             keys.extend(both.filter(|(k, _)| personal.get(section, k) != target.get(section, k)).map(|(k, _)| (*section, k.to_owned())));
         }
     }
+    keys.extend(IMAGE_TRIALS.map(|k| ("overrides", k.to_owned())));
     for (section, key) in keys {
         match personal.get(section, &key) {
             Some(value) => doc.set(section, &key, value.clone()),
@@ -303,7 +314,7 @@ mod tests {
     fn the_list_goes_from_the_best_image_to_the_most_frames() {
         let row = &ROWS[index("profile").unwrap()];
         let shown: Vec<String> = row.choices().iter().map(|c| row.show(c)).collect();
-        assert_eq!(shown, ["PC de ponta", "PS5 Pro", "Series X", "Series S", "Desempenho", "PC básico"]);
+        assert_eq!(shown, ["PC de ponta", "PS5 Pro", "Imagem do 0.8.1", "Series X", "Series S", "Desempenho", "PC básico"]);
         // DLSS draws less and less of the picture.
         let scale = index("upscaler_mode").map(|i| ROWS[i].choices()).unwrap();
         let place = |p| scale.iter().position(|m| *m == get(&applied(p), "upscaler_mode")).unwrap();
@@ -322,7 +333,8 @@ mod tests {
             assert_eq!(active(&doc), p.id());
             assert_eq!(preset_stamp(&doc), PresetStamp::Current);
             assert_eq!((get(&doc, "resolution").as_str(), get(&doc, "dlss_nr").as_str()), ("2560x1440", "off"));
-            assert_eq!((get(&doc, "stream_budget").as_str(), get(&doc, "async_compute_enabled").as_str()), ("0", "default"));
+            assert_eq!((get(&doc, "stream_budget").as_str(), get(&doc, "async_compute_enabled").as_str()), ("0", "off"));
+            assert_eq!(get(&doc, "vrs_enabled"), "off");
             assert_eq!(doc.get("overrides", "LARP_COPY_MEMO").and_then(LmbValue::as_str), Some("1"));
         }
     }
@@ -342,6 +354,25 @@ mod tests {
         known.sort_unstable();
         assert_eq!(lower, known);
         assert_eq!(get(&doc, "tree_tessellation"), "off");
+    }
+
+    #[test]
+    fn the_081_preset_drops_the_experiments_and_they_come_back_with_the_personal_settings() {
+        let mine = "[graphics]\nupscaler_mode = \"perf\"\n[overrides]\nLARP_COPY_MEMO = \"1\"\nLARP_GI_RESPONSE = \"fast\"\n";
+        let mut cfg = LmbConfig::parse(mine).unwrap();
+        let personal = cfg.document();
+        Preset::Original.apply(&mut cfg);
+        let mut doc = LmbDoc::parse(&cfg.document().to_toml());
+        assert_eq!(active(&doc), "original_081");
+        assert!(doc.get("overrides", "LARP_GI_RESPONSE").is_none() && doc.get("overrides", "LARP_COPY_MEMO").is_some());
+        // The values read from the 0.8.1 installation that did not flicker.
+        for (key, value) in [("upscaler_mode", "ultra-quality"), ("rr_mode", "default"), ("rt_ultra", "crisp"), ("rt_gi_ultra", "off"), ("local_shadow_quality", "medium"), ("timecycle_quality", "medium"), ("max_tex_upgrades_per_frame", "20"), ("tex_lod_scale_lod", "default"), ("rt_directional_shadows", "low"), ("bvh_quality", "ultra")] {
+            assert_eq!(get(&doc, key), value, "{key}");
+        }
+        doc.set("overrides", "LARP_GI_RESPONSE", "fast");
+        assert_eq!(active(&doc), CUSTOM);
+        bring_back(&mut doc, &personal);
+        assert_eq!(doc, personal);
     }
 
     #[test]

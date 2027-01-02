@@ -41,6 +41,8 @@ const TAB_X: u64 = 0x2A2;
 const TAB_W: u64 = 0x2A3;
 
 /// Room kept under a page.
+/// The buttons below the first steps, which a notice never covers.
+const FIRST_FOOT: f32 = 94.0;
 pub fn bottom(app: &App) -> f32 {
     if dirty(app) { 78.0 } else { 28.0 }
 }
@@ -110,7 +112,7 @@ fn above(app: &App, c: &mut Canvas, layout: &mut Layout, popup: Popup) {
 
 /// The state of the whole launcher in one word, with its color.
 fn state(app: &App) -> (&'static str, Tint) {
-    let ready = app.install.as_ref().map(|i| i.ready());
+    let ready = app.ready();
     if app.phase().starting() {
         ("INICIANDO", Tint::Good)
     } else if app.game || app.activity.iter().any(|b| matches!(b, Block::Game(_))) {
@@ -395,7 +397,7 @@ fn notice(app: &App, c: &mut Canvas, t: &Toast) {
     let text_w = c.measure(&t.text, BODY).min(max - 62.0);
     let h = c.wrap_height(&t.text, text_w + 1.0, BODY) + 26.0;
     let w = text_w + 66.0;
-    let r = Rect::new((c.w - w) * 0.5, c.h - bottom(app) - h - 10.0, w, h);
+    let r = Rect::new((c.w - w) * 0.5, c.h - if app.first.is_some() { FIRST_FOOT } else { bottom(app) } - h - 10.0, w, h);
     let (color, icon) = match t.tone {
         Tone::Good => (skin::accent(), icons::CHECK),
         Tone::Bad => (CLAY, icons::WARN),

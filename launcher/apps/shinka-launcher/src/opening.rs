@@ -337,5 +337,5 @@ pub fn shots(out: &Path) -> Result<()> {
             larp_ui::soft::write_png(&image, &out.join(format!("{}-{n:02}.png", way.title().to_lowercase())))?;
         }
     }
-    crate::leap::shots(out, &app.prefs.look)
+    Ok(())
 }

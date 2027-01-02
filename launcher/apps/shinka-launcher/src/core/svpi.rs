@@ -104,9 +104,8 @@ fn faster(doc: &LmbDoc, known: &[Proposal], limits: &[Limit]) -> Vec<Proposal> {
             Limit::Cpu => out.extend(
                 change(doc, "view_distance", "0.75", "O processador foi o limite na última partida, e ele prepara cada objeto da tela. Menos objetos ao longe aliviam.", "Menos objetos ao longe; o ganho varia com a cena", Certainty::Unsure).filter(|p| p.from == "1"),
             ),
-            Limit::Waiting => out.extend(known.iter().filter(|p| ROWS[p.row].key() == "async_compute_enabled").cloned()),
-            // No setting solves these.
-            Limit::Ram | Limit::Shaders | Limit::Unknown => {}
+            // No setting solves these. The parallel queue would fill the wait, but it is a suspect of the flicker.
+            Limit::Waiting | Limit::Ram | Limit::Shaders | Limit::Unknown => {}
         }
     }
     out.sort_by_key(|p| p.row);

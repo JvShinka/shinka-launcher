@@ -156,7 +156,7 @@ impl Settings {
 
     /// Gives the settings the name of a preset if they are exactly that preset.
     pub fn name(&mut self, preset: Preset) {
-        if preset.matches(&self.doc) {
+        if preset.fits(&self.doc) {
             self.edit(|cfg| preset.sign(cfg));
             self.preset = preset.id();
         }

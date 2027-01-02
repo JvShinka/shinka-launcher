@@ -2,6 +2,33 @@
 
 As versões seguem o formato maior.menor.correção. O launcher, o motor e o formato das configurações têm números próprios: veja [docs/VERSOES.md](docs/VERSOES.md).
 
+## 1.6.2
+
+### Novo
+- **Predefinição "Imagem do 0.8.1"**: as escolhas do LarpMoreBetter 0.8.1, a versão que não piscava no PC de teste.
+- **Mods de verdade na página Mods**: importar arquivo, pasta ou ZIP, ligar, desligar e excluir, nos dois motores. No motor normal dá para instalar o VISE, feito por terceiros.
+- **Jogos salvos**: voltar a uma cópia e importar de uma pasta ou de um ZIP. Os seus sempre ganham uma cópia antes.
+- **Pedestres e carros**: no render nativo dá para pedir menos gente e menos carros na rua.
+
+### Melhorou
+- O jogo começa direto: a animação do INICIAR saiu.
+- Saíram opções que não ajudavam ou que pioravam o jogo.
+- As predefinições não ligam mais a fila paralela da placa nem o sombreado em blocos. Os dois agora ficam desligados no motor normal até você escolher.
+
+### Corrigido
+Estas correções miram as causas mais prováveis de luz, sombra e textura piscando. Ainda falta confirmar no jogo.
+- O ruído da luz e das folhas não se repete mais a cada 8 ou 32 quadros.
+- A memória de luz do jogo é limpa quando deve, para não sobrar luz antiga.
+- O motor normal não desenha mais parte da luz em uma fila separada, que podia chegar fora de hora.
+- No render nativo, a luz das superfícies fica estável por padrão. Custa alguns quadros.
+- O jogo podia fechar sozinho quando acabavam as vagas internas de trabalho. Agora ele espera uma vaga.
+- O launcher dizia "Pronto para jogar" mesmo sem as texturas na pasta. Agora ele avisa, leva você para a preparação e lembra onde está o jogo.
+- Na primeira vez, um aviso podia cobrir o botão Continuar.
+
+### Ainda com defeito
+- Sombras, prédios e árvores ainda podem piscar em algumas cenas.
+- Quem usava uma predefinição pode vê-la como "Personalizado": é só escolher de novo.
+
 ## 1.6.1
 
 ### Novo

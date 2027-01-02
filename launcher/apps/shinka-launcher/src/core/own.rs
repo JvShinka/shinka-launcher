@@ -71,7 +71,10 @@ pub fn examine(root: &Path) -> Option<Own> {
     // The texts are for reading: without one everything still works.
     let text = |f: &str| f.ends_with(".txt") || f.ends_with(".md");
     let missing = package.files.into_keys().filter(|f| !text(f) && !root.join(f).is_file()).collect();
-    let textures = SetupJournal::load(&root).ok().flatten().is_some_and(|j| j.textures.finished.is_some());
+    // The record outlives the packs when somebody clears the folder, and then the game refuses to open.
+    let textures = SetupJournal::load(&root).ok().flatten().is_some_and(|j| {
+        j.textures.finished.is_some() && j.textures.verified.keys().all(|name| root.join(PACKS_DIR).join(name).is_file())
+    });
     Some(Own { prepared: textures && install::check(&root).is_ok(), outdated, newer, missing, root })
 }
 
@@ -475,6 +478,9 @@ mod tests {
         prepare(&b.own, &b.job, &Stand::default(), &AtomicBool::new(false), &mut |_| ()).unwrap();
         assert!(examine(&b.own).unwrap().prepared);
         assert!(!b.own.join("data").exists());
+        // Without the packs the record alone does not make it ready.
+        fs::remove_dir_all(b.own.join(PACKS_DIR)).unwrap();
+        assert!(!examine(&b.own).unwrap().prepared);
     }
 
     #[test]

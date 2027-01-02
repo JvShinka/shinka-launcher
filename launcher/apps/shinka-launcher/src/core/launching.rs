@@ -51,13 +51,6 @@ impl Phase {
             Self::Cancelled => "Início cancelado".into(),
         }
     }
-    /// The real share, when there is one.
-    pub fn share(self) -> Option<f32> {
-        match self {
-            Self::CompilingShaders { done, total } if total > 0 => Some((done as f32 / total as f32).clamp(0.0, 1.0)),
-            _ => None,
-        }
-    }
     /// Only before the game's process exists. After that, stopping is closing the game.
     pub fn can_stop(self) -> bool {
         matches!(self, Self::Validating | Self::Preparing)
@@ -122,6 +115,7 @@ pub struct Watch {
 }
 
 impl Watch {
+    #[cfg(test)]
     pub fn fixed(phase: Phase) -> Arc<Self> {
         Arc::new(Self { phase: Mutex::new(phase), over: AtomicBool::new(true), began: None })
     }

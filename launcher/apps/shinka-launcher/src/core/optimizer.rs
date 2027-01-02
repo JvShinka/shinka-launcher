@@ -24,6 +24,7 @@ impl Profile {
             // What each one is for comes first. The console is the one it imitates.
             Self::Preset(Preset::HighEnd) => "Qualidade máxima (PC de ponta)",
             Self::Preset(Preset::Ps5Pro) => "Qualidade (PS5 Pro)",
+            Self::Preset(Preset::Original) => "Imagem do LarpMoreBetter 0.8.1",
             Self::Preset(Preset::SeriesX) => "Equilibrado (Series X)",
             Self::Preset(Preset::SeriesS) => "Equilibrado leve (Series S)",
             Self::Preset(Preset::Performance) => "Desempenho",
@@ -84,7 +85,7 @@ pub struct Start {
     pub warnings: Vec<String>,
 }
 
-/// Where a card of this size starts, the heaviest first, as places in `Preset::ALL`. The sizes are the
+/// Where a card of this size starts, the heaviest first, as places in `Preset::BY_POWER`. The sizes are the
 /// 16, 12, 10, 8 and 6 GB classes, a little under them because Windows never shows the whole number.
 fn class(vram_mib: usize) -> usize {
     match vram_mib {
@@ -117,7 +118,7 @@ pub fn suits(pc: &Machine) -> Start {
         at += 1;
         because.push("a tela tem muitos pixels");
     }
-    let preset = Preset::ALL[at.min(Preset::ALL.len() - 1)];
+    let preset = Preset::BY_POWER[at.min(Preset::BY_POWER.len() - 1)];
 
     let mut found = Vec::new();
     if let (Some(gpu), true) = (&pc.hw.gpu, vram.is_some()) {
@@ -245,13 +246,13 @@ fn recommended(doc: &LmbDoc, pc: &Machine) -> Plan {
             true,
         );
     }
-    // The game's own value is on (play.log of 2026-12-28); the PS5 Pro and High-End presets turn it off.
-    if rtx && b.now("async_compute_enabled") == "off" {
+    // The game's own value is on (play.log of 2026-12-28). The 0.8.1, which did not flicker here, ran without it.
+    if b.now("async_compute_enabled") != "off" {
         b.push(
             "async_compute_enabled",
-            "default",
-            "O jogo pede esta fila ligada, e a sua configuração a desliga. Com ela, a placa calcula luz enquanto desenha e fica menos tempo parada. Não muda a qualidade.".into(),
-            "Mais quadros se a placa estiver esperando; compare na mesma cena",
+            "off",
+            "Com esta fila, a placa calcula luz enquanto desenha, e a luz pode chegar fora de hora. O LarpMoreBetter 0.8.1, que não piscava no PC de teste, roda sem ela.".into(),
+            "Menos chance de luz e sombra piscarem; pode custar alguns quadros",
             Unsure,
             true,
         );
@@ -465,11 +466,12 @@ mod tests {
     }
 
     #[test]
-    fn a_disabled_parallel_queue_goes_back_to_what_the_game_asks() {
+    fn the_parallel_queue_is_turned_off_once() {
         let off = format!("{CURRENT}[raw_block]\nasync_compute_enabled = false\n");
         let p = plan(Profile::Recommended, &LmbDoc::parse(&off), &Machine::sample());
-        assert_eq!(get(&p, "async_compute_enabled").map(|p| p.to.as_str()), Some("default"));
-        assert!(get(&plan(Profile::Recommended, &LmbDoc::parse(CURRENT), &Machine::sample()), "async_compute_enabled").is_none());
+        assert_eq!(get(&p, "async_compute_enabled").map(|p| p.to.as_str()), None);
+        let p = plan(Profile::Recommended, &LmbDoc::parse(CURRENT), &Machine::sample());
+        assert_eq!(get(&p, "async_compute_enabled").map(|p| (p.to.as_str(), p.selected)), Some(("off", true)));
     }
 
     #[test]

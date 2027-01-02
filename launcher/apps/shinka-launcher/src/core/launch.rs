@@ -207,7 +207,7 @@ mod tests {
     #[test]
     fn the_start_uses_exactly_the_planned_executable_folder_arguments_and_variables() {
         // Every launch on this computer shares one lock. Someone using the original launcher goes first.
-        assert_eq!(fixture::launchers(), Vec::<String>::new(), "feche o launcher original e o jogo antes deste teste");
+        assert_eq!(fixture::launchers(), Vec::<String>::new(), "feche os outros launchers e o jogo antes deste teste");
         let dir = tempfile::tempdir().unwrap();
         let base = larp_launcher::resolved_root(dir.path()).unwrap();
         let (root, game, state) = (base.join("jogo preparado"), base.join("origem"), base.join("estado"));
