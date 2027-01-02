@@ -3,6 +3,7 @@ use crate::{
     core::{
         boost::{self, BOOSTS},
         crowd::{self, CROWDS},
+        rays::{self, RAYS},
         content,
         catalog::{self, Control, ROWS, Section, Topic, index},
         guard::{self, Block, Refused},
@@ -276,6 +277,8 @@ pub enum Act {
     Boost(usize),
     /// How many people or cars, by its place in `CROWDS`.
     Crowd(usize, String),
+    /// A ray tracing choice, by its place in `RAYS`.
+    Ray(usize, String),
     PickCover,
     UseCover(PathBuf),
     BundledCover,
@@ -1826,6 +1829,11 @@ impl App {
             Act::Boost(i) if !locked => {
                 if let (Some(b), Some(s)) = (BOOSTS.get(i), &mut self.settings) {
                     s.edit(|cfg| boost::flip(cfg, b));
+                }
+            }
+            Act::Ray(i, value) if !locked => {
+                if let (Some(r), Some(s)) = (RAYS.get(i), &mut self.settings) {
+                    s.edit(|cfg| rays::set(cfg, r, &value));
                 }
             }
             Act::Crowd(i, amount) if !locked => {

@@ -24,7 +24,7 @@ impl Profile {
             // What each one is for comes first. The console is the one it imitates.
             Self::Preset(Preset::HighEnd) => "Qualidade máxima (PC de ponta)",
             Self::Preset(Preset::Ps5Pro) => "Qualidade (PS5 Pro)",
-            Self::Preset(Preset::Original) => "Imagem do LarpMoreBetter 0.8.1",
+            Self::Preset(Preset::Original) => "Imagem estável",
             Self::Preset(Preset::SeriesX) => "Equilibrado (Series X)",
             Self::Preset(Preset::SeriesS) => "Equilibrado leve (Series S)",
             Self::Preset(Preset::Performance) => "Desempenho",
@@ -251,7 +251,7 @@ fn recommended(doc: &LmbDoc, pc: &Machine) -> Plan {
         b.push(
             "async_compute_enabled",
             "off",
-            "Com esta fila, a placa calcula luz enquanto desenha, e a luz pode chegar fora de hora. O LarpMoreBetter 0.8.1, que não piscava no PC de teste, roda sem ela.".into(),
+            "Com esta fila, a placa calcula luz enquanto desenha, e a luz pode chegar fora de hora.".into(),
             "Menos chance de luz e sombra piscarem; pode custar alguns quadros",
             Unsure,
             true,
@@ -270,7 +270,7 @@ fn recommended(doc: &LmbDoc, pc: &Machine) -> Plan {
         );
     }
     if rtx && b.now("ray_reconstruction") == "off" {
-        b.push("ray_reconstruction", "on", "Reduz o ruído de luzes e reflexos com ray tracing em placas RTX. O custo depende da cena.".into(), "Reflexos mais limpos, menos quadros por segundo", Unsure, false);
+        b.push("ray_reconstruction", "on", "Reduz o ruído de luzes e reflexos com ray tracing em placas RTX. O custo depende da cena.".into(), "Reflexos mais limpos, menos quadros por segundo", Unsure, true);
     }
     if pc.ram_total_mib >= 24_000 {
         b.push("low_memory", "auto", format!("{} de RAM não precisam do modo de memória reduzida.", super::machine::gib(pc.ram_total_mib)), "Nenhuma perda visual", Documented, true);

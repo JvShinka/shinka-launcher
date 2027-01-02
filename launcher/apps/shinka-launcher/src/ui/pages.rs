@@ -11,6 +11,7 @@ use crate::{
     core::{
         boost::{self, BOOSTS},
         crowd::{self, CROWDS},
+        rays::{self, RAYS},
         catalog::{Control, ROWS, Row, Section, Topic},
         install::Kind,
         optimizer::{Certainty, Profile},
@@ -347,14 +348,48 @@ fn listed_crowds(app: &App) -> Vec<usize> {
     (0..CROWDS.len()).filter(|&i| all || query.len() > 1 && words(&CROWDS[i]).contains(&query)).collect()
 }
 
-/// The engine's extra switches: all of them under Experimental, or the ones a search finds.
+/// Ray tracing choices that are not settings of the game: in RT, or where a search finds them.
+fn rays(app: &App, c: &mut Canvas, a: Rect, top: f32) -> f32 {
+    let Some(s) = &app.settings else { return 0.0 };
+    let found = listed_rays(app);
+    if found.is_empty() {
+        return 0.0;
+    }
+    let mut y = top + 12.0;
+    c.fill(Rect::new(a.x, y + 5.0, 3.0, 17.0), skin::accent(), 1.5);
+    c.text("Modelo e extras do ray tracing", a.x + 13.0, y, HEAD, TEXT);
+    y += 36.0;
+    let native = app.prefs.native && app.root.as_deref().is_some_and(crate::core::native::available);
+    for i in found {
+        let ray = &RAYS[i];
+        let about = if ray.native_only && !native { format!("{} Só vale no render nativo.", ray.about) } else { ray.about.to_owned() };
+        let options: Vec<_> = ray.options.iter().map(|(v, l)| ((*v).to_owned(), (*l).to_owned())).collect();
+        let w = a.w - 330.0;
+        let h = 46.0 + c.wrap_height(&about, w, SMALL);
+        let r = entry(c, a, y, h);
+        c.text(ray.label, r.x, y + 11.0, LABEL, TEXT);
+        c.wrap(&about, r.x, y + 33.0, w, SMALL, MUTED);
+        widgets::segmented(c, r.right(), y + h * 0.5, 290.0, &options, rays::value(s.cfg(), ray), |v| Act::Ray(i, v));
+        y += h + 8.0;
+    }
+    y - top
+}
+
+fn listed_rays(app: &App) -> Vec<usize> {
+    let query = plain(app.query.trim());
+    let all = query.is_empty() && app.page == Page::Settings(Section::Graphics) && app.topic == Topic::Rays;
+    let words = |r: &rays::Ray| plain(&format!("{} rt ray tracing luz {}", r.label, r.key));
+    (0..RAYS.len()).filter(|&i| all || query.len() > 1 && words(&RAYS[i]).contains(&query)).collect()
+}
+
+/// The engine's extra switches: under Experimental, those of ray tracing in RT, or the ones a search finds.
 fn boosts(app: &App, c: &mut Canvas, a: Rect, top: f32) -> f32 {
     let Some(s) = &app.settings else { return 0.0 };
     let mut y = top;
     let mut group = "";
     let native = app.prefs.native && app.root.as_deref().is_some_and(crate::core::native::available);
     if native && !listed_boosts(app).is_empty() {
-        y += c.wrap("O render nativo está ligado: estas chaves e a iluminação ultra só valem no motor normal.", a.x, y, a.w, BODY, GOLD) + 8.0;
+        y += c.wrap("O render nativo está ligado: estas chaves só valem no motor normal.", a.x, y, a.w, BODY, GOLD) + 8.0;
     }
     for i in listed_boosts(app) {
         let b = &BOOSTS[i];
@@ -378,9 +413,13 @@ fn boosts(app: &App, c: &mut Canvas, a: Rect, top: f32) -> f32 {
 
 fn listed_boosts(app: &App) -> Vec<usize> {
     let query = plain(app.query.trim());
-    let all = query.is_empty() && app.page == Page::Settings(Section::Experimental);
+    let here = |b: &crate::core::boost::Boost| query.is_empty() && if b.group == boost::RAYS {
+        app.page == Page::Settings(Section::Graphics) && app.topic == Topic::Rays
+    } else {
+        app.page == Page::Settings(Section::Experimental)
+    };
     let found = |b: &crate::core::boost::Boost| query.len() > 1 && plain(&format!("{} {}", b.label, b.group)).contains(&query);
-    (0..BOOSTS.len()).filter(|&i| all || found(&BOOSTS[i])).collect()
+    (0..BOOSTS.len()).filter(|&i| here(&BOOSTS[i]) || found(&BOOSTS[i])).collect()
 }
 
 /// Lower case without the accents of Portuguese, to compare what was typed.
@@ -414,7 +453,7 @@ fn settings(app: &App, c: &mut Canvas, a: Rect, popup: &mut Popup) -> f32 {
         return 40.0;
     }
     let rows = listed(app);
-    let extra = listed_boosts(app).len() + listed_crowds(app).len();
+    let extra = listed_boosts(app).len() + listed_crowds(app).len() + listed_rays(app).len();
     if rows.is_empty() && extra == 0 {
         c.text("Nenhuma configuração com esse nome.", a.x, y + 10.0, HEAD, TEXT);
         c.text("Tente uma palavra só, como sombra, textura ou latência.", a.x, y + 42.0, BODY, SOFT);
@@ -446,8 +485,13 @@ fn settings(app: &App, c: &mut Canvas, a: Rect, popup: &mut Popup) -> f32 {
             h + 26.0
         });
     }
-    y += crowds(app, c, a, y);
-    y += boosts(app, c, a, y);
+    // With ray tracing, the settings of the game come first and the extra switches close the page.
+    let rays_page = !searching && app.page == Page::Settings(Section::Graphics) && app.topic == Topic::Rays;
+    if !rays_page {
+        y += crowds(app, c, a, y);
+        y += rays(app, c, a, y);
+        y += boosts(app, c, a, y);
+    }
     // Each group is a card of its own.
     let w = a.w - ROW_PAD * 2.0;
     let short = beside(app, c.w);
@@ -471,6 +515,10 @@ fn settings(app: &App, c: &mut Canvas, a: Rect, popup: &mut Popup) -> f32 {
             y += h;
         }
         y += 10.0;
+    }
+    if rays_page {
+        y += rays(app, c, a, y);
+        y += boosts(app, c, a, y);
     }
     y - a.y
 }

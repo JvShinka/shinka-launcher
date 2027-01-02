@@ -1041,16 +1041,31 @@ fn fewer_people_is_saved_and_the_normal_amount_leaves_nothing() {
 #[test]
 fn a_performance_switch_is_saved_and_can_be_undone() {
     let mut b = bench(true);
-    b.app.go(Page::Settings(Section::Experimental));
+    b.app.act(Act::Topic(Topic::Rays));
+    b.app.query = "luz que reage".into();
     b.click(Act::Boost(0));
     b.click(Act::Save);
     b.app.settle();
     assert!(b.toml().contains("LARP_GI_RESPONSE"), "{}", b.toml());
-    b.app.go(Page::Settings(Section::Experimental));
+    b.app.act(Act::Topic(Topic::Rays));
+    b.app.query = "luz que reage".into();
     b.click(Act::Boost(0));
     b.click(Act::Save);
     b.app.settle();
     assert!(!b.toml().contains("LARP_GI_RESPONSE"), "{}", b.toml());
+}
+
+#[test]
+fn a_ray_tracing_choice_is_saved_and_the_engines_own_leaves_nothing() {
+    let mut b = bench(true);
+    for (value, written) in [("e", true), ("d", false)] {
+        b.app.act(Act::Topic(Topic::Rays));
+        b.app.query = "modelo do ray".into();
+        b.click(Act::Ray(0, value.into()));
+        b.click(Act::Save);
+        b.app.settle();
+        assert_eq!(b.toml().contains("LARP_DLSS_RR_PRESET"), written, "{}", b.toml());
+    }
 }
 
 #[test]

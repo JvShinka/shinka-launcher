@@ -5,14 +5,20 @@ As versões seguem o formato maior.menor.correção. O launcher, o motor e o for
 ## 1.6.2
 
 ### Novo
-- **Predefinição "Imagem do 0.8.1"**: as escolhas do LarpMoreBetter 0.8.1, a versão que não piscava no PC de teste.
+- **Predefinição "Imagem estável"**: sem opções experimentais, para quem vê a imagem piscar.
 - **Mods de verdade na página Mods**: importar arquivo, pasta ou ZIP, ligar, desligar e excluir, nos dois motores. No motor normal dá para instalar o VISE, feito por terceiros.
 - **Jogos salvos**: voltar a uma cópia e importar de uma pasta ou de um ZIP. Os seus sempre ganham uma cópia antes.
+- **Aba RT em Gráficos**: todas as opções de ray tracing em um lugar só, com três que antes não apareciam: modelo da Reconstrução de Raios, cantos escuros com ray tracing e luz indireta estável.
 - **Pedestres e carros**: no render nativo dá para pedir menos gente e menos carros na rua.
 
 ### Melhorou
 - O jogo começa direto: a animação do INICIAR saiu.
 - Saíram opções que não ajudavam ou que pioravam o jogo.
+- **Render nativo com a geração de quadros desligada**: cerca de 5% mais FPS, com a mesma qualidade (39 para 41 em uma cena parada, à noite, em uma RTX 5070). Com a geração ligada, nada muda.
+- **Render nativo**: a conta da luz indireta ficou cerca de 5% mais rápida, com a imagem idêntica. No total, menos de 1 FPS.
+- **Predefinição Series S**: DLSS em Qualidade e Reconstrução de Raios ligada, no lugar de Equilibrado e desligada. Em uma RTX 5070, a luz tremeu cerca de um quarto menos em uma cena parada, e o FPS caiu de 54 para 47 a 49.
+- **O recomendado já vem ligado em qualquer PC**: Reconstrução de Raios em todas as predefinições, também em Desempenho e PC básico (só em placas RTX, e com menos FPS: em uma RTX 5070, cerca de um décimo). A sugestão do Shinka para o seu PC também já vem marcada.
+- **Render nativo**: a fila paralela da placa e o sombreado em blocos agora ficam desligados até você escolher. Com a fila ligada, luz e sombra piscaram em um teste. Ela dava cerca de 15% mais FPS.
 - As predefinições não ligam mais a fila paralela da placa nem o sombreado em blocos. Os dois agora ficam desligados no motor normal até você escolher.
 
 ### Corrigido
@@ -24,6 +30,10 @@ Estas correções miram as causas mais prováveis de luz, sombra e textura pisca
 - O jogo podia fechar sozinho quando acabavam as vagas internas de trabalho. Agora ele espera uma vaga.
 - O launcher dizia "Pronto para jogar" mesmo sem as texturas na pasta. Agora ele avisa, leva você para a preparação e lembra onde está o jogo.
 - Na primeira vez, um aviso podia cobrir o botão Continuar.
+- **Objetos sumiam dos reflexos e das sombras ao dirigir**: a lista de objetos distantes do ray tracing tinha 64 lugares e enchia. Agora tem 256, nos dois motores. No motor normal, no mesmo trecho de estrada, os objetos perdidos caíram de 1.222 para 0, sem perder FPS. No render nativo a mudança também está ligada e não custa FPS, mas a melhora na imagem ainda falta medir.
+- **Objetos distantes no render nativo** aparecem e trocam de modelo aos poucos, no lugar de um salto. O ganho ainda não foi confirmado em medição.
+- **O medidor da placa de vídeo no painel do jogo** mostrava só a temperatura. Agora tem barra e porcentagem.
+- **"Sem limite" de quadros no render nativo** virava um limite de 60, e 30 ou 40 também. Agora vale o que você escolher.
 
 ### Ainda com defeito
 - Sombras, prédios e árvores ainda podem piscar em algumas cenas.

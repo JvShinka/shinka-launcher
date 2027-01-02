@@ -21,7 +21,10 @@ const RR: &str = "Ray Reconstruction";
 const FG: &str = "Geração de quadros";
 const LA: &str = "Atraso dos comandos";
 const GA: &str = "Escala e suavização do jogo";
-const RT: &str = "Ray tracing e iluminação";
+const RT: &str = "Sombras, água e névoa";
+const RY: &str = "Ray tracing";
+const RL: &str = "Luz e reflexos com ray tracing";
+const RS: &str = "Sombras com ray tracing";
 const TX: &str = "Texturas e memória de vídeo";
 const DT: &str = "Detalhe e distância";
 const IM: &str = "Imagem e efeitos";
@@ -55,12 +58,12 @@ pub static ENTRIES: &[Entry] = &[
     e("sharpen_mode", "Filtro de nitidez", "Quem aplica a opção Nitidez. Com Nitidez em 0, não muda nada.", UP),
     e("scaling_mode", "Tamanho interno da imagem", "Desenha o jogo menor e amplia. Só vale com o Upscaler desligado; com DLSS, quem manda é a Qualidade do upscaling.", GA),
     e("taa", "Suavização própria do jogo (TAA)", "Alisa as bordas usando os quadros anteriores. 0 desliga e 1 é o original.", GA),
-    e("rt_ultra", "Qualidade do ray tracing", "Aumenta a qualidade dos efeitos de ray tracing em troca de mais trabalho da placa.", RT),
+    e("rt_ultra", "Qualidade do ray tracing", "Aumenta a qualidade dos efeitos de ray tracing em troca de mais trabalho da placa.", RY),
     e("directional_shadow_quality", "Sombras do sol", "Definição das sombras que o sol faz em prédios, árvores e pessoas. Maior deixa as bordas mais limpas e pesa mais.", RT),
     e("sun_shadow_sharpness", "Borda da sombra do sol", "Nitidez da borda das sombras do sol, em porcentagem. 100 é o original; valores maiores deixam sombras distantes mais definidas.", RT),
     e("local_shadow_quality", "Sombras de postes e faróis", "Definição das sombras feitas por postes, faróis e lâmpadas.", RT),
     e("soft_shadows", "Sombras suaves", "Deixa a borda da sombra mais macia conforme ela se afasta do objeto.", RT),
-    e("reflection_quality", "Reflexos", "Reflexos em vidros, carros e piso molhado. Maior fica mais nítido e pesa mais.", RT),
+    e("reflection_quality", "Reflexos", "Reflexos em vidros, carros e piso molhado. Maior fica mais nítido e pesa mais.", RL),
     e("volumetrics_quality", "Névoa e raios de luz", "Névoa, fumaça no ar e os raios de sol que passam por ela.", RT),
     e("water_quality", "Água", "Qualidade geral do mar, das piscinas e das poças.", RT),
     e("hair_tile_shadows", "Sombras do cabelo", "O cabelo faz sombra nele mesmo e no rosto.", RT),
@@ -129,8 +132,8 @@ pub static ENTRIES: &[Entry] = &[
     e("dlss_nr_tone", "Força nas cores", "Quanto ele mexe no tom e na luz.", NR),
     e("dlss_nr_skin", "Força na pele", "Quanto ele mexe na pele dos personagens.", NR),
     e("dlss_nr_build", "Formato da IA", "Automático escolhe o formato certo para a placa. Não precisa mexer.", NR),
-    e("rt_gi_ultra", "Luz indireta ultra", "Sombras e interiores mais realistas. Pesa mais na placa e na memória de vídeo.", EX),
-    e("path_tracing", "Path tracing", "Toda a luz calculada por raios. Lite faz a luz indireta; Completo soma mais rebotes e sombras do sol. Precisa de Ray Reconstruction.", EX),
+    e("rt_gi_ultra", "Luz indireta ultra", "Sombras e interiores mais realistas. Pesa mais na placa e na memória de vídeo. Só vale no motor normal.", RY),
+    e("path_tracing", "Path tracing", "Toda a luz calculada por raios. Lite faz a luz indireta; Completo soma mais rebotes e sombras do sol. Precisa de Ray Reconstruction, pesa muito e ainda está em teste.", RY),
     e("frame_warp_with_fg", "Frame Warp com quadros criados", "Deixa usar o Frame Warp, uma opção do Reflex acima, junto com a geração de quadros. Em teste.", LA),
     e("mfg_unlocker", "Liberar 3× ou mais na RTX 40", "Só muda algo em placas RTX 40. As RTX 50 já têm isso de fábrica.", FG),
     e("first_person_fov", "Visão em primeira pessoa", "Quanto se enxerga para os lados, em graus. Padrão usa o do jogo.", EX),
@@ -160,20 +163,20 @@ pub static RAW: &[Entry] = &[
     e("vrs_enabled", "Economia em áreas menos visíveis", "Desenha com menos precisão as partes da imagem que chamam menos atenção. Pode render quadros e pode borrar ou piscar. As predefinições do Shinka desligam.", "Trabalho da placa"),
     e("map_msaa", "Bordas lisas no mapa", "Suaviza o serrilhado das linhas do mapa.", "Trabalho da placa"),
     e("small_cull_threshold", "Esconder objetos pequenos", "Tamanho mínimo na tela para um objeto ser desenhado. 0 desenha todos.", "Trabalho da placa"),
-    e("ambient_lighting_quality", "Luz ambiente", "A claridade geral que preenche as áreas sem sol direto.", "Luz e reflexos"),
-    e("global_illumination_quality", "Luz rebatida", "A luz que bate no chão ou na parede e ilumina o que está em volta. É uma das partes que mais pesam na placa. O motor pode recusar valores altos por segurança.", "Luz e reflexos"),
+    e("ambient_lighting_quality", "Luz ambiente", "A claridade geral que preenche as áreas sem sol direto.", RL),
+    e("global_illumination_quality", "Luz rebatida", "A luz que bate no chão ou na parede e ilumina o que está em volta. É uma das partes que mais pesam na placa. Em Ultra, o motor pode voltar para Alto, porque a rua fica com uma névoa branca.", RL),
     e("lighting_quality", "Luzes da cena", "Como a luz de postes, faróis e lâmpadas aparece sobre as coisas.", "Luz e reflexos"),
     e("mirror_quality", "Espelhos", "Nitidez dos espelhos e retrovisores.", "Luz e reflexos"),
     e("ssro_sample_count", "Precisão dos reflexos rápidos", "Reflexos e cantos escuros feitos com o que já está na tela. Mais amostras deixam menos chuvisco.", "Luz e reflexos"),
-    e("bvh_quality", "Precisão do ray tracing", "O quanto o cenário usado pelo ray tracing é fiel ao que você vê. Maior usa mais memória da placa.", "Luz e reflexos"),
+    e("bvh_quality", "Precisão do ray tracing", "O quanto o cenário usado pelo ray tracing é fiel ao que você vê. Maior usa mais memória da placa.", RL),
     e("alpha_transmission", "Luz através de folhas e tecidos", "A luz que atravessa coisas finas, como folhas contra o sol. O motor pode recusar valores altos por segurança.", "Luz e reflexos"),
     e("subsurface_scatter_quality", "Luz na pele", "A luz que entra de leve na pele e deixa os rostos naturais.", "Pessoas e cabelo"),
     e("lens_flares_screen_res_div_exponent", "Redução do brilho de lente", "Cada passo corta pela metade a resolução do brilho que aparece ao olhar para uma luz forte. 0 deixa inteira.", "Luz e reflexos"),
     e("timecycle_quality", "Céu e cores do dia", "Qualidade das mudanças de luz e cor do amanhecer até a noite.", "Luz e reflexos"),
-    e("rt_directional_shadows", "Sombras do sol", "Sombras do sol calculadas por raios. Prefira Baixo: acima disso o cabelo fica esbranquiçado e seu personagem pode ficar sem sombra. A nitidez vem da opção Sombras do sol em Luz e sombras.", "Sombras com ray tracing"),
-    e("rt_local_shadows", "Sombras de postes e faróis", "Sombras de postes, faróis e lâmpadas calculadas por raios. O motor pode recusar valores altos por segurança.", "Sombras com ray tracing"),
-    e("rt_lod_light_shadows", "Sombras de luzes distantes", "As luzes ao longe também fazem sombra.", "Sombras com ray tracing"),
-    e("rt_dynamic_shadows", "Sombras do que se move", "Carros e pessoas em movimento entram nas sombras por raios.", "Sombras com ray tracing"),
+    e("rt_directional_shadows", "Sombras do sol", "Sombras do sol calculadas por raios. Prefira Baixo: acima disso o cabelo fica esbranquiçado e seu personagem pode ficar sem sombra. A nitidez vem da opção Sombras do sol em Luz e sombras.", RS),
+    e("rt_local_shadows", "Sombras de postes e faróis", "Sombras de postes, faróis e lâmpadas calculadas por raios. Prefira Padrão: acima dele podem aparecer quadrados na imagem. O motor pode recusar valores altos.", RS),
+    e("rt_lod_light_shadows", "Sombras de luzes distantes", "As luzes ao longe também fazem sombra.", RS),
+    e("rt_dynamic_shadows", "Sombras do que se move", "Carros e pessoas em movimento entram nas sombras por raios.", RS),
     e("directional_screen_space_shadow_quality", "Sombras de contato", "Sombras pequenas onde os objetos encostam no chão, feitas com o que já está na tela. 0 desliga, 3 é o máximo.", "Sombras, ajuste fino"),
     e("shadow_alpha_shadow_quality", "Sombras de grades e folhas", "Sombras de coisas vazadas ou transparentes, como cercas e copas de árvores.", "Sombras, ajuste fino"),
     e("shadow_alpha_tinted_shadows", "Sombras coloridas", "Vidro colorido faz sombra da cor dele.", "Sombras, ajuste fino"),
@@ -250,7 +253,8 @@ static LOCALE: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
 pub fn topic(group: &str) -> Option<Topic> {
     Some(match group {
         BA | IM => Topic::General,
-        UP | RR | FG | LA | NR | SM => Topic::Nvidia,
+        UP | FG | LA | NR | SM => Topic::Nvidia,
+        RY | RR | RL | RS => Topic::Rays,
         RT => Topic::Light,
         TX => Topic::Textures,
         DT => Topic::Scenery,

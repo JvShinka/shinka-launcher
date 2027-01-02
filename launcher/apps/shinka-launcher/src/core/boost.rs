@@ -11,10 +11,13 @@ pub struct Boost {
     pub group: &'static str,
 }
 
+/// The switches shown with the rest of ray tracing.
+pub const RAYS: &str = "Ajuste fino do ray tracing";
+
 pub static BOOSTS: &[Boost] = &[
-    Boost { key: "LARP_GI_RESPONSE", on: "fast", label: "Luz que reage mais rápido", about: "A luz que rebate nas paredes muda mais depressa. Pode cintilar em lugares escuros.", group: "Luz e reflexos" },
-    Boost { key: "LARP_RR_SPECULAR_MOTION", on: "1", label: "Menos borrão nos reflexos", about: "Tenta deixar os reflexos da lataria e dos vidros nítidos com o carro andando.", group: "Luz e reflexos" },
-    Boost { key: "LARP_RR_TOKSVIG", on: "0", label: "Reflexos mais nítidos", about: "Tira o amaciado das superfícies lisas. Pode cintilar ao andar.", group: "Luz e reflexos" },
+    Boost { key: "LARP_GI_RESPONSE", on: "fast", label: "Luz que reage mais rápido", about: "A luz que rebate nas paredes muda mais depressa. Pode cintilar em lugares escuros.", group: RAYS },
+    Boost { key: "LARP_RR_SPECULAR_MOTION", on: "1", label: "Menos borrão nos reflexos", about: "Tenta deixar os reflexos da lataria e dos vidros nítidos com o carro andando.", group: RAYS },
+    Boost { key: "LARP_RR_TOKSVIG", on: "0", label: "Reflexos mais nítidos", about: "Tira o amaciado das superfícies lisas. Pode cintilar ao andar.", group: RAYS },
     Boost { key: "LARP_STREAM_OUTPUT_MIPS", on: "1", label: "Texturas na resolução da tela", about: "Com DLSS, escolhe as texturas pelo tamanho do monitor. Ruas e prédios ficam nítidos mais longe e usam mais memória da placa.", group: "Texturas" },
     Boost { key: "LARP_STREAM_SPEED_RULE", on: "off", label: "Nitidez em alta velocidade", about: "Não reduz as texturas quando o carro corre. O que está perto pode demorar a aparecer.", group: "Texturas" },
     Boost { key: "LARP_CT_PRIO", on: "1", label: "Tarefas na ordem do jogo", about: "O processador cuida primeiro da simulação e depois da imagem.", group: "Processador: ritmo" },

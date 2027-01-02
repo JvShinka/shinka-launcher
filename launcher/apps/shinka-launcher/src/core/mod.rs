@@ -9,6 +9,7 @@ pub mod components;
 pub mod content;
 pub mod cover;
 pub mod crowd;
+pub mod rays;
 pub mod dossier;
 pub mod drivers;
 pub mod features;

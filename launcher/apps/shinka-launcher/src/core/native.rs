@@ -1,7 +1,7 @@
 //! The second engine: the game as a Windows program made on this computer from the user's own copy
 //! (Tequila, after Hustler and Darner, all GPL-3.0-or-later). It lives in `nativo` inside Shinka's
 //! folder with its own cache and its own copy of the saves, so the classic engine never notices it.
-use super::{crowd, nvidia, own};
+use super::{crowd, nvidia, own, rays};
 use anyhow::{Context, Result, ensure};
 use larp_launcher::{launch::Step, native_setup, store};
 use larp_settings::lmb_config::LmbConfig;
@@ -43,6 +43,10 @@ pub fn translate(cfg: &LmbConfig, doc: &LmbDoc) -> Lines {
             out.insert(key.to_owned(), value.to_owned());
         }
     }
+    // Unsaid, the engine turns the parallel queue on, and light and shadows flicker with it.
+    for key in ["async_compute_enabled", "vrs_enabled"] {
+        out.entry(key.into()).or_insert_with(|| "off".into());
+    }
     let mut set = |key: &str, value: String| out.insert(key.into(), value);
     if cfg.display.resolution.contains('x') {
         set("resolution", cfg.display.resolution.clone());
@@ -69,6 +73,10 @@ pub fn translate(cfg: &LmbConfig, doc: &LmbDoc) -> Lines {
     let cleaned = g.rr_mode != "off" && doc.get("graphics", "ray_reconstruction").and_then(LmbValue::scalar_text).is_none_or(|v| parse_tolerant_bool(&v) != Some(false));
     set("ray_reconstruction", switch(cleaned));
     set("beer_rr", switch(cleaned && g.rt_ultra != "off"));
+    // Path tracing needs Ray Reconstruction to clean it, so it is not asked for without it.
+    let path = doc.get("graphics", "path_tracing").and_then(LmbValue::scalar_text).filter(|v| cleaned && matches!(v.as_str(), "lite" | "full"));
+    set("path_tracing", path.unwrap_or_else(|| "off".into()));
+    set("standalone_rtao", switch(rays::is_on(cfg, rays::OCCLUSION)));
     set("frame_generation", g.frame_generation.clone());
     if matches!(g.frame_generator.as_str(), "dlss" | "fsr" | "xess") {
         set("frame_generator", g.frame_generator.clone());
@@ -95,7 +103,12 @@ pub fn translate(cfg: &LmbConfig, doc: &LmbDoc) -> Lines {
         }
     }
     // Said outright, so a lower cap of the game's own never holds the frames back.
-    set("frame_rate", if matches!(cfg.display.frame_rate, 80 | 100 | 120 | 144) { cfg.display.frame_rate.to_string() } else { "60".into() });
+    // The engine has no "no limit": any word it does not know leaves the game's own 30, so 0 is its highest.
+    set("frame_rate", match cfg.display.frame_rate {
+        0 => "240".into(),
+        n @ (20 | 25 | 30 | 40 | 60 | 80 | 100 | 120 | 144 | 240) => n.to_string(),
+        _ => "60".into(),
+    });
     out
 }
 
@@ -113,6 +126,8 @@ fn possible(mut lines: Lines, files: nvidia::Files) -> Lines {
     if !files.reconstruction {
         swap("ray_reconstruction", "on", "off");
         swap("beer_rr", "on", "off");
+        swap("path_tracing", "lite", "off");
+        swap("path_tracing", "full", "off");
     }
     if !files.generation {
         swap("frame_generator", "dlss", "fsr");
@@ -247,6 +262,8 @@ pub fn command(root: &Path) -> Result<Command> {
         .env("LARP_RT", "hardware")
         // Otherwise the engine asks NVIDIA's driver to force Resizable BAR, which only an administrator may do.
         .env("LARP_PC_REBAR_PROFILE", "0")
+        // Streamline holds the window only while frames are generated. Otherwise the end of a frame (Ray Reconstruction) never runs beside the next one.
+        .env("LARP_SL_ON_DEMAND", "1")
         .env("LARP_WEATHER_FIX", if cfg.graphics.weather_fix { "1" } else { "0" })
         .env("LARP_STEADY_INDIRECT_LIGHT", if steady_light(&cfg) { "1" } else { "0" });
     if cfg.mods.clean_launch {
@@ -307,10 +324,24 @@ mod tests {
     #[test]
     fn the_choices_of_shinka_reach_the_native_engine_in_its_words() {
         let got = said("[display]\nresolution = \"2560x1440\"\n[graphics]\nupscaler = \"dlss\"\nupscaler_mode = \"ultra-quality\"\nrr_mode = \"quality\"\nray_reconstruction = true\nrt_ultra = \"rr\"\nfg_backend = \"dlss_streamline\"\nfg_multiplier = \"2x\"\nlatency_mode = \"reflex_boost\"\ndepth_of_field = false\nsharpening = 0.2\nsoft_shadows = \"high\"\n");
-        for (key, value) in [("resolution", "2560x1440"), ("upscaler", "dlss"), ("upscaler_mode", "ultra quality"), ("ray_reconstruction", "on"), ("beer_rr", "on"), ("depth_of_field", "off"), ("frame_rate", "60"), ("frame_generation", "2x"), ("reflex", "boost"), ("upscaler_sharpening", "0.2"), ("shadow_soft_shadows", "high")] {
+        for (key, value) in [("resolution", "2560x1440"), ("upscaler", "dlss"), ("upscaler_mode", "ultra quality"), ("ray_reconstruction", "on"), ("beer_rr", "on"), ("depth_of_field", "off"), ("frame_rate", "240"), ("frame_generation", "2x"), ("reflex", "boost"), ("upscaler_sharpening", "0.2"), ("shadow_soft_shadows", "high")] {
             assert_eq!(got.get(key).map(String::as_str), Some(value), "{key}: {got:#?}");
         }
         assert!(got.values().all(|v| v != "true" && v != "false" && v != "default"), "{got:#?}");
+    }
+
+    #[test]
+    fn a_frame_cap_the_engine_knows_is_passed_on_as_it_is() {
+        for (chosen, sent) in [("0", "240"), ("30", "30"), ("60", "60"), ("144", "144"), ("75", "60")] {
+            assert_eq!(said(&format!("[display]\nframe_rate = {chosen}\n"))["frame_rate"], sent, "{chosen}");
+        }
+    }
+
+    #[test]
+    fn the_queue_that_makes_light_flicker_is_off_until_the_person_asks_for_it() {
+        let unsaid = said("");
+        assert_eq!((unsaid["async_compute_enabled"].as_str(), unsaid["vrs_enabled"].as_str()), ("off", "off"));
+        assert_eq!(said("[raw_block]\nasync_compute_enabled = true\n")["async_compute_enabled"], "on");
     }
 
     #[test]
@@ -318,6 +349,15 @@ mod tests {
         assert_eq!(said("")["rr_preset"], "d");
         assert_eq!(said("[overrides]\nLARP_DLSS_RR_PRESET = \"F\"\n")["rr_preset"], "f");
         assert!(!said("[overrides]\nLARP_DLSS_RR_PRESET = \"auto\"\n").contains_key("rr_preset"));
+    }
+
+    #[test]
+    fn path_tracing_and_occlusion_reach_the_native_engine() {
+        let off = said("");
+        assert_eq!((off["path_tracing"].as_str(), off["standalone_rtao"].as_str()), ("off", "off"));
+        assert_eq!(said("[graphics]\npath_tracing = \"full\"\n")["path_tracing"], "full");
+        assert_eq!(said("[graphics]\npath_tracing = \"full\"\nray_reconstruction = false\n")["path_tracing"], "off");
+        assert_eq!(said("[overrides]\nLARP_STANDALONE_RTAO = \"1\"\n")["standalone_rtao"], "on");
     }
 
     #[test]
@@ -406,7 +446,7 @@ mod tests {
             let cfg = LmbConfig::from_document(doc.clone());
             (cfg.effective_console().to_owned(), translate(&cfg, &doc))
         };
-        for (preset, console, rr, mode) in [(Preset::Ps5Pro, "series-x", "on", "ultra quality"), (Preset::SeriesX, "series-x", "on", "quality"), (Preset::SeriesS, "series-s", "off", "balanced"), (Preset::Performance, "series-s", "off", "performance")] {
+        for (preset, console, rr, mode) in [(Preset::Ps5Pro, "series-x", "on", "ultra quality"), (Preset::SeriesX, "series-x", "on", "quality"), (Preset::SeriesS, "series-s", "on", "quality"), (Preset::Performance, "series-s", "on", "performance")] {
             let (name, got) = of(preset);
             assert_eq!((name.as_str(), got["ray_reconstruction"].as_str(), got["upscaler_mode"].as_str()), (console, rr, mode), "{}", preset.title());
         }
@@ -429,13 +469,14 @@ mod tests {
         let before = (fixture::listing(&root.join("data")), fixture::listing(&game));
         let cmd = command(&root).unwrap();
         assert!(cmd.get_envs().any(|(k, v)| k == "LARP_PC_REBAR_PROFILE" && v == Some("0".as_ref())), "the driver would be asked to force Resizable BAR");
+        assert!(cmd.get_envs().any(|(k, v)| k == "LARP_SL_ON_DEMAND" && v == Some("1".as_ref())), "Streamline would hold the window with nothing generated");
         let var = |name: &str| cmd.get_envs().find(|(k, _)| *k == name).and_then(|(_, v)| v).map(PathBuf::from);
         let data = var("LARP_DATA_DIR").unwrap();
         assert_eq!((&data, var("LARP_GAME_DIR")), (&root.join("nativo/dados"), Some(game.clone())));
         assert!(var("LARP_CACHE_DIR").unwrap().starts_with(root.join(FOLDER)));
         let copy = data.join(TITLE).join("saves/1/a");
         assert_eq!(fs::read_to_string(&copy).unwrap(), "progresso");
-        assert!(fs::read_to_string(data.join(TITLE).join("settings.ini")).unwrap().contains("frame_rate = 60"));
+        assert!(fs::read_to_string(data.join(TITLE).join("settings.ini")).unwrap().contains("frame_rate = 240"));
         // A second start keeps the progress made with this engine.
         fs::write(&copy, "mais longe").unwrap();
         command(&root).unwrap();

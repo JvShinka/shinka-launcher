@@ -24,6 +24,7 @@ pub enum Topic {
     #[default]
     General,
     Nvidia,
+    Rays,
     Light,
     Textures,
     Scenery,
@@ -31,11 +32,12 @@ pub enum Topic {
 }
 
 impl Topic {
-    pub const ALL: [Self; 6] = [Self::General, Self::Nvidia, Self::Light, Self::Textures, Self::Scenery, Self::Advanced];
+    pub const ALL: [Self; 7] = [Self::General, Self::Nvidia, Self::Rays, Self::Light, Self::Textures, Self::Scenery, Self::Advanced];
     pub fn title(self) -> &'static str {
         match self {
             Self::General => "Geral",
             Self::Nvidia => "DLSS e NVIDIA",
+            Self::Rays => "RT",
             Self::Light => "Luz e sombras",
             Self::Textures => "Texturas",
             Self::Scenery => "Cenário",
@@ -46,7 +48,8 @@ impl Topic {
         match self {
             Self::General => "A predefinição e os efeitos de imagem.",
             Self::Nvidia => "O DLSS desenha o jogo menor e usa IA para completar a imagem, o que dá mais quadros. A geração de quadros cria quadros extras entre os reais: fica mais fluido, mas não mais rápido nos comandos. O Reflex diminui o atraso. Na dúvida, deixe em Padrão ou Automático.",
-            Self::Light => "Ray tracing, sombras, reflexos, água e névoa.",
+            Self::Rays => "Tudo o que usa ray tracing. Quanto mais opções ligadas, mais trabalho para a placa. Onde um nível tem defeito conhecido, a explicação avisa.",
+            Self::Light => "Sombras, água e névoa. O que usa ray tracing está em RT.",
             Self::Textures => "Detalhe das superfícies e a memória da placa que elas usam.",
             Self::Scenery => "Até onde objetos e árvores aparecem com detalhe.",
             Self::Advanced => "Ajustes internos do jogo, um por um, separados por assunto. Eles refinam o que está nas outras categorias. Padrão deixa o jogo decidir.",
@@ -553,12 +556,26 @@ mod tests {
         for row in ROWS.iter().filter(|r| !r.raw()) {
             let name = row.source.label().to_lowercase();
             let theirs = ["dlss", "reconstruction", "frame generation", "sm86", "mfg", "latency"].iter().any(|w| name.contains(w));
-            assert!(!theirs || (row.section, row.topic) == (Section::Graphics, Topic::Nvidia), "{}", row.key());
+            // Ray Reconstruction only cleans ray tracing, so it is beside it.
+            let place = if name.contains("reconstruction") { Topic::Rays } else { Topic::Nvidia };
+            assert!(!theirs || (row.section, row.topic) == (Section::Graphics, place), "{}", row.key());
         }
         for key in ["upscaler", "upscaler_mode", "rr_mode", "dlss_preset", "fg_backend", "fg_multiplier", "latency_mode", "rt_ultra"] {
             for raw in ROWS[index(key).unwrap()].choices() {
                 assert!(text_pt::choice(key, &raw).is_some(), "{key} = {raw}");
             }
+        }
+    }
+
+    #[test]
+    fn everything_with_ray_tracing_is_in_its_own_place() {
+        for row in ROWS.iter().filter(|r| !r.inert()) {
+            let name = row.source.label().to_lowercase();
+            let rays = row.key().starts_with("rt_") || ["ray-traced", "ray traced", "ray reconstruction", "path tracing", "bvh"].iter().any(|w| name.contains(w));
+            assert!(!rays || (row.section, row.topic) == (Section::Graphics, Topic::Rays), "{}", row.key());
+        }
+        for key in ["reflection_quality", "global_illumination_quality", "ambient_lighting_quality", "bvh_quality"] {
+            assert_eq!(ROWS[index(key).unwrap()].topic, Topic::Rays, "{key}");
         }
     }
 

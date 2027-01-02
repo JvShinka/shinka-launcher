@@ -23,7 +23,8 @@ type Values = &'static [(&'static str, &'static str)];
 
 /// What every preset shares. The version of LarpMoreBetter that did not flicker here (0.8.1) ran without
 /// either: the parallel queue races with the picture, and the shading of whole blocks blurs it.
-const ALL: Values = &[("async_compute_enabled", "off"), ("vrs_enabled", "off")];
+/// Ray Reconstruction cleans the light in every one of them: without it the lighter ones shimmer. Cards that cannot run it are left without.
+const ALL: Values = &[("async_compute_enabled", "off"), ("vrs_enabled", "off"), ("ray_reconstruction", "on")];
 /// Experiments that change the picture. The preset that repeats the 0.8.1 runs without them.
 const IMAGE_TRIALS: [&str; 4] = ["LARP_GI_RESPONSE", "LARP_RR_TOKSVIG", "LARP_RR_SPECULAR_MOTION", "LARP_STREAM_OUTPUT_MIPS"];
 
@@ -62,8 +63,10 @@ const PS5_PRO: Values = &[
 ];
 /// The project's own values are the ones the 0.8.1 was played with. Only the scale differs.
 const ORIGINAL: Values = &[("upscaler_mode", "ultra-quality")];
-const SERIES_X: Values = &[("ray_reconstruction", "on"), ("sharpening", "0.2")];
-const SERIES_S: Values = &[("sharpening", "0.2"), ("latency_mode", "reflex_boost")];
+const SERIES_X: Values = &[("sharpening", "0.2")];
+/// The balanced scale was blurred and shimmered at 1080p, where the card waits for the processor anyway: on a RTX 5070 the quality scale costs
+/// no frames there. Ray Reconstruction takes about a tenth of them and the light shimmers a quarter less.
+const SERIES_S: Values = &[("upscaler_mode", "quality"), ("sharpening", "0.2"), ("latency_mode", "reflex_boost")];
 /// Smaller textures fit in 8 GB. The project's fixed budget left the game without pause or saves here.
 /// Ray traced light stays as the game sets it: lowering it left buildings black in one match.
 const PERFORMANCE: Values = &[
@@ -155,7 +158,7 @@ impl Preset {
         match self {
             Self::HighEnd => "PC de ponta",
             Self::Ps5Pro => "PS5 Pro",
-            Self::Original => "Imagem do 0.8.1",
+            Self::Original => "Imagem estável",
             Self::SeriesX => "Series X",
             Self::SeriesS => "Series S",
             Self::Performance => "Desempenho",
@@ -167,9 +170,9 @@ impl Preset {
         match self {
             Self::HighEnd => "Tudo no ultra, em resolução nativa. O mais bonito e o mais pesado.",
             Self::Ps5Pro => "Qualidade alta em tudo, com reflexos limpos. Upscaling em Ultra qualidade.",
-            Self::Original => "Os valores do LarpMoreBetter 0.8.1, sem opções experimentais. Para quem vê a imagem piscar.",
+            Self::Original => "Sem opções experimentais. Para quem vê a imagem piscar.",
             Self::SeriesX => "Meio-termo entre imagem e quadros. Upscaling em Qualidade.",
-            Self::SeriesS => "Mais leve, sem Ray Reconstruction. Upscaling em Equilibrado.",
+            Self::SeriesS => "Mais leve que o Series X e com a imagem limpa. Upscaling em Qualidade.",
             Self::Performance => "Para placas de 8 GB ou para ganhar quadros. Upscaling em Desempenho.",
             Self::Basic => "Tudo no mínimo, para ter bastante FPS.",
         }
@@ -314,7 +317,7 @@ mod tests {
     fn the_list_goes_from_the_best_image_to_the_most_frames() {
         let row = &ROWS[index("profile").unwrap()];
         let shown: Vec<String> = row.choices().iter().map(|c| row.show(c)).collect();
-        assert_eq!(shown, ["PC de ponta", "PS5 Pro", "Imagem do 0.8.1", "Series X", "Series S", "Desempenho", "PC básico"]);
+        assert_eq!(shown, ["PC de ponta", "PS5 Pro", "Imagem estável", "Series X", "Series S", "Desempenho", "PC básico"]);
         // DLSS draws less and less of the picture.
         let scale = index("upscaler_mode").map(|i| ROWS[i].choices()).unwrap();
         let place = |p| scale.iter().position(|m| *m == get(&applied(p), "upscaler_mode")).unwrap();
