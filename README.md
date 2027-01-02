@@ -1,75 +1,82 @@
 # Shinka Launcher
 
-Prepara e abre no PC a sua cópia do jogo. O pacote é completo e portátil: traz o launcher, dois motores Direct3D 12 e as bibliotecas de vídeo. Só falta a pasta do jogo, que o Shinka procura sozinho.
+Um launcher pra rodar no PC a cópia do jogo que você já tem. Você aponta a pasta (ou ele acha sozinho), ele prepara tudo e depois é só dar play.
 
-## O que ele faz
+![Tela de gráficos do Shinka na primeira vez](docs/tela.png)
 
-- Acha a pasta do jogo sozinho, ou avisa que não encontrou e deixa você escolher.
-- Prepara o jogo na pasta do Shinka. A pasta original só é lida.
-- Lê o PC em que está: processador AMD ou Intel, placa NVIDIA, AMD ou Intel, memória, disco, Windows e tela.
-- Mostra o que está faltando: versão do driver de vídeo, pacote de chipset, bibliotecas e requisitos do motor.
-- Instala e atualiza o que falta, quando você pede: DLSS, DirectX, Visual C++ e o driver da NVIDIA, da AMD ou da Intel, direto do fabricante.
-- Sugere gráficos para o seu PC e explica o motivo.
-- Mede as suas partidas e compara antes e depois de uma mudança.
-- Não envia dados do PC. Usa a internet para ver, ao abrir, se saiu uma versão nova do Shinka (dá para desligar), para perguntar ao fabricante qual é o driver mais novo da sua placa e quando você clica em instalar ou abrir uma página. Veja [PRIVACIDADE.md](PRIVACIDADE.md).
+Baixa aqui: **[última versão](https://github.com/JvShinka/shinka-launcher/releases/latest)**
 
-## Requisitos
+Antes que perguntem: **o jogo não vem junto**. Tem que ser a sua cópia, com o `game_scarlett_master.exe` e os `.rpf`.
 
-Windows 10 22H2 ou 11 de 64 bits, processador com AVX2, placa com Direct3D 12 e cerca de 80 GB livres. O jogo não acompanha este projeto: use a sua própria cópia, com o `game_scarlett_master.exe` e os arquivos `.rpf`.
+## Por que existe
 
-O programa foi testado em poucos PCs. Pode não funcionar em todos.
+Eu queria abrir, clicar em jogar e pronto, sem ficar caçando DLL, driver e arquivo de configuração. Aí foi virando isso aqui: ele olha o seu PC, fala o que tá faltando, baixa direto do fabricante se você deixar e sugere um gráfico que faz sentido pra sua placa.
 
-O executável não tem assinatura digital, então o Windows pode avisar que não conhece o autor. Confira o SHA-256 da página de versões e não desligue o antivírus. Veja [SECURITY.md](SECURITY.md).
+Também dá pra medir o FPS das partidas e comparar antes e depois de mexer em alguma coisa. Ajuda bastante a descobrir se aquela opção milagrosa fez diferença mesmo.
 
-## Como usar
+## O que precisa
 
-1. Baixe o ZIP na [página de versões](https://github.com/JvShinka/shinka-launcher/releases), compare o SHA-256 e extraia tudo para uma pasta sua, em um disco com espaço.
-2. Abra o `ShinkaLauncher.exe`. Ele procura o jogo, pergunta se você quer trazer jogos salvos e sugere os gráficos.
-3. Espere a preparação. Ela só acontece na primeira vez, e a tela mostra o andamento.
-4. Depois disso, é só clicar em **INICIAR**. Em **Otimizar** há a recomendação para o seu PC, e toda mudança pode ser desfeita.
+Windows 10 22H2 ou 11 (64 bits), processador com AVX2, placa com DirectX 12 e uns 80 GB livres.
 
-Não apague nem mude de lugar a pasta original: o jogo continua usando os arquivos dela. Se ela mudar, o Shinka avisa e procura de novo.
+Testei em poucos PCs, então pode dar ruim no seu. Se der, abre uma [issue](https://github.com/JvShinka/shinka-launcher/issues) e conta o que aconteceu.
 
-- **Jogos salvos**: a página **Jogo > Salvos** faz cópias, volta a uma cópia e importa de uma pasta ou de um ZIP. A origem nunca é alterada, e os seus ganham uma cópia antes. Cada motor tem os seus.
-- **Mods**: a página **Mods** importa arquivo, pasta ou ZIP, liga, desliga e exclui. O render nativo usa `.asi` e `.dll`. No motor normal dá para instalar também o VISE, de terceiros.
-- **Dois motores**: o pacote traz o motor normal e o render nativo. As opções experimentais só valem no motor normal. Não há medição que prove que um seja sempre mais rápido.
-- **DLSS (placas NVIDIA RTX)**: não vem no pacote. O Shinka [baixa e instala](#dlss).
-- **Atualizar**: ao abrir, o Shinka avisa se saiu uma versão nova e pergunta se quer atualizar. Com o seu sim, ele baixa, confere, instala e abre de novo. Da 1.6.0 ou anterior, feche o launcher e extraia o ZIP novo por cima da pasta antiga. Configurações e jogos salvos continuam.
-- **Remover**: os passos estão em [PRIVACIDADE.md](PRIVACIDADE.md).
+## Como usa
+
+1. Baixa o `Shinka-...-win64.zip` e extrai **tudo** numa pasta sua. Não abre de dentro do ZIP.
+2. Abre o `ShinkaLauncher.exe` e vai respondendo o que ele perguntar.
+3. Espera preparar. Demora, mas é só na primeira vez.
+4. INICIAR.
+
+Não apaga nem muda de lugar a pasta original do jogo. O Shinka não mexe em nada nela, mas continua lendo os arquivos de lá.
+
+O Windows provavelmente vai reclamar que não conhece o autor. É porque o programa não tem assinatura digital. Confere o SHA-256 com o `SHA256SUMS.txt` da versão e não desliga o antivírus por causa disso. Tem mais em [SECURITY.md](SECURITY.md).
+
+## Os dois motores
+
+Vem o motor normal e o render nativo. Eu não consigo te dizer qual é o mais rápido, porque muda de PC pra PC. Testa os dois e fica com o que rodar melhor aí.
+
+Os saves são separados por motor. Em **Jogo > Salvos** dá pra fazer cópia, voltar pra uma antiga ou importar de outro lugar. Ele sempre guarda uma cópia dos seus antes.
+
+Mod também tem: a página **Mods** importa arquivo, pasta ou ZIP. No nativo vai `.asi` e `.dll`, e no normal dá pra instalar o VISE, que é de terceiros.
 
 ## DLSS
 
-O DLSS não vem no pacote. Na primeira vez, ou em **Diagnóstico > Instalação**, o Shinka baixa direto da NVIDIA (263 MB), confere cada arquivo pelo SHA-256 e pela assinatura e põe no lugar. Sem ele o jogo abre do mesmo jeito, com FSR.
+Não vem no pacote. Na primeira vez, ou depois em **Diagnóstico > Instalação**, o Shinka baixa direto da NVIDIA (263 MB) e confere os arquivos antes de usar. Sem ele o jogo abre igual, com FSR.
 
-Se preferir baixar por conta própria, pegue o `streamline-sdk-v2.14.16.zip` na [página da NVIDIA](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16) e use **Diagnóstico > Componentes > Trazer arquivos > Já baixei**.
+Se preferir fazer na mão: pega o `streamline-sdk-v2.14.16.zip` na [página da NVIDIA](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16) e usa **Diagnóstico > Componentes > Trazer arquivos > Já baixei**.
 
-## Problemas comuns
+## Deu ruim?
 
-| O que aparece | O que fazer |
-|---|---|
-| O Windows diz que não conhece o autor | O programa ainda não tem assinatura. Confira o SHA-256 antes de abrir |
-| "Não encontrei o jogo" | Ligue o disco onde ele está e clique em **Procurar**, ou escolha a pasta que tem o `game_scarlett_master.exe` |
-| "Falta baixar o DLSS" | O jogo funciona com FSR. Para usar o DLSS, clique em **Baixar agora** |
-| "Faltam arquivos do Shinka" | Extraia o ZIP inteiro, e não só o `ShinkaLauncher.exe` |
-| "Um arquivo do motor foi trocado depois da preparação" | Prepare o jogo de novo ou volte à versão anterior |
-| O jogo não abriu | Abra **Diagnóstico**. **Criar relatório de erros** salva um arquivo neste PC, sem o seu nome nem as suas pastas. Leia antes de enviar a alguém |
+**"Não encontrei o jogo"**: vê se o disco tá ligado e clica em **Procurar**, ou escolhe a pasta que tem o `game_scarlett_master.exe`.
+
+**"Faltam arquivos do Shinka"**: você deve ter extraído só o `.exe`. Extrai o ZIP inteiro.
+
+**"Um arquivo do motor foi trocado depois da preparação"**: prepara o jogo de novo ou volta pra versão anterior.
+
+**O jogo não abriu**: vai em **Diagnóstico** e clica em **Criar relatório de erros**. O arquivo fica só no seu PC, sem seu nome nem suas pastas. Dá uma lida antes de mandar pra alguém.
+
+**Sombra, prédio ou árvore piscando**: ainda acontece em algumas cenas. Tô atrás disso.
+
+**PC com pouca memória**: abre com a variável `SHINKA_RENDERER=soft`. Num teste da 1.4.1 o launcher caiu de uns 135 MB pra 75 MB de RAM. Não medi se fica menos fluido.
+
+## Atualizar e remover
+
+Quando sai versão nova ele avisa ao abrir e pergunta se você quer. Se você vem da 1.6.0 ou de antes, fecha o launcher e extrai o ZIP novo por cima da pasta. Saves e configurações continuam.
+
+Pra remover, os passos tão em [PRIVACIDADE.md](PRIVACIDADE.md). Lá também explica o que ele lê no PC e quando usa a internet. Resumindo: não tem conta, não tem anúncio e ele não manda seus dados pra mim.
 
 ## Compilar
 
-Precisa do Rust 1.98.1, do Visual Studio 2022 Build Tools (C++) e do Windows SDK.
+Rust 1.98.1, Visual Studio 2022 Build Tools (C++) e Windows SDK.
 
 ```powershell
 cargo build --release --locked --manifest-path launcher/Cargo.toml -p shinka-launcher
 ```
 
-Este repositório tem o código do launcher. O dos motores e das ferramentas acompanha cada versão, no arquivo de código-fonte, com os scripts de compilação.
+Aqui no repositório fica só o launcher. O código dos motores e das ferramentas vai em cada versão, no `Shinka-...-codigo-fonte.zip`, com os scripts.
 
-## Licença e créditos
+## Créditos
 
-GPL-3.0 (arquivo [LICENSE](LICENSE)). Os projetos em que o Shinka se baseia estão em [CREDITS.md](CREDITS.md). As bibliotecas estão em [THIRD-PARTY.txt](THIRD-PARTY.txt) e o aviso legal em [NOTICE](NOTICE).
+Não fiz isso do zero. Os motores vêm de outros projetos abertos, e sem eles o Shinka não existiria. Tá todo mundo em [CREDITS.md](CREDITS.md).
 
-Projeto independente, sem vínculo com os donos de qualquer jogo, console ou marca. Não inclui arquivos de jogo.
-
-## Pouca memória
-
-Com a variável de ambiente `SHINKA_RENDERER=soft` a janela é desenhada pelo processador. Em um teste na versão 1.4.1 caiu de cerca de 135 MB para 75 MB de RAM. A fluidez nesse modo não foi medida.
+A licença é GPL-3.0 ([LICENSE](LICENSE)). As bibliotecas tão em [THIRD-PARTY.txt](THIRD-PARTY.txt) e o aviso legal em [NOTICE](NOTICE). É um projeto independente, sem ligação nenhuma com os donos do jogo, de console ou de marca.

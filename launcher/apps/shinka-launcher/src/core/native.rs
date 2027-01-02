@@ -154,6 +154,13 @@ fn merged(ini: &str, before: &Lines, now: &Lines) -> String {
     out.join("\r\n") + "\r\n"
 }
 
+/// Turned off inside the game, generated frames stayed off at every start while Shinka kept showing 2x.
+/// What Shinka shows for them is what the game starts with, so a value the game changed counts as not written yet.
+fn noticed(mut before: Lines, ini: &Lines) -> Lines {
+    before.retain(|k, v| !matches!(k.as_str(), "frame_generation" | "frame_generator") || ini.get(k) == Some(v));
+    before
+}
+
 /// Writes beside the file first, so an interrupted start never leaves half of it.
 fn put(path: &Path, text: &str) -> Result<()> {
     let part = path.with_extension("part");
@@ -195,9 +202,10 @@ fn data(root: &Path, cfg: &LmbConfig, doc: &LmbDoc) -> Result<PathBuf> {
     let title = data.join(TITLE);
     let (ini, last) = (title.join("settings.ini"), title.join("shinka-ultimo.txt"));
     let now = possible(translate(cfg, doc), nvidia::look(root));
-    let before = parse(&read(&last)?);
+    let text = read(&ini)?;
+    let before = noticed(parse(&read(&last)?), &parse(&text));
     if before != now {
-        put(&ini, &merged(&read(&ini)?, &before, &now))?;
+        put(&ini, &merged(&text, &before, &now))?;
         put(&last, &(now.iter().map(|(k, v)| format!("{k} = {v}")).collect::<Vec<_>>().join("\r\n") + "\r\n"))?;
     }
     let keys = title.join("controls.ini");
@@ -432,6 +440,18 @@ mod tests {
         assert_eq!(of(&merged(&played, &of("a = 1\nb = 2"), &of("a = 2\nb = 2")))["a"], "2");
         // Shinka stopped asking for both: its own value goes, the one chosen in the game stays.
         assert_eq!(of(&merged(&played, &of("a = 1\nb = 2"), &Lines::new())), of("a = 9\nmenu = sim"));
+    }
+
+    #[test]
+    fn generated_frames_turned_off_inside_the_game_come_back_as_shinka_shows_them() {
+        let asked = parse("frame_generation = 2x\nframe_generator = dlss\nvignette = on");
+        for played in ["frame_generation = off\nframe_generator = dlss\nvignette = off", "vignette = off"] {
+            let before = noticed(asked.clone(), &parse(played));
+            assert_ne!(before, asked);
+            let got = parse(&merged(played, &before, &asked));
+            assert_eq!((got["frame_generation"].as_str(), got["frame_generator"].as_str(), got["vignette"].as_str()), ("2x", "dlss", "off"));
+        }
+        assert_eq!(noticed(asked.clone(), &asked), asked);
     }
 
     #[test]

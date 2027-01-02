@@ -2,6 +2,11 @@
 
 As versões seguem o formato maior.menor.correção. O launcher, o motor e o formato das configurações têm números próprios: veja [docs/VERSOES.md](docs/VERSOES.md).
 
+## 1.6.3
+
+- **Frame generation no render nativo**: o Shinka mostrava 2x e o jogo abria sem criar quadro nenhum. Acontecia quando a opção tinha ficado desligada no arquivo do jogo: ela continuava desligada, sem aviso. Agora vale o que aparece no launcher, toda vez que o jogo abre. Em uma RTX 5070, na cena de teste, foram 72 quadros na tela com 36 reais.
+- Os motores são os mesmos da 1.6.2.
+
 ## 1.6.2
 
 ### Novo
