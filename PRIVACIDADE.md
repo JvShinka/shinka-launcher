@@ -34,11 +34,12 @@ Nas duas respostas continuam guardados neste PC, porque o launcher precisa deles
 
 ## Quando ele usa a internet
 
-Quando você clica, e em um caso sem clique: para saber qual é o driver mais novo, na primeira vez e ao abrir **Diagnóstico > Instalação**.
+Quando você clica, e em dois casos sem clique: ao abrir o launcher, para saber se saiu uma versão nova do Shinka, e na primeira vez e ao abrir **Diagnóstico > Instalação**, para saber qual é o driver mais novo. A procura ao abrir pode ser desligada em **Jogo > Instalação**, no quadro Privacidade.
 
 | Clique | Para onde vai | O que recebe |
 |---|---|---|
-| Procurar atualizações | `api.github.com` | A lista de versões publicadas |
+| Procurar atualizações (sem clique ao abrir) | `api.github.com` | A lista de versões publicadas |
+| Atualizar agora | `github.com` | O pacote novo do Shinka, conferido antes de instalar |
 | Instalar ou baixar | `github.com`, `api.nuget.org`, `aka.ms` e os sites de driver da NVIDIA, da AMD ou da Intel | O arquivo do fabricante, conferido antes de usar |
 | Ver o driver mais novo (sem clique) | O site do fabricante da sua placa. A NVIDIA recebe o modelo da placa e a versão do Windows, como na página de drivers dela | O número da versão e o endereço do instalador |
 | Abrir uma página oficial | O seu navegador | A página do fabricante |

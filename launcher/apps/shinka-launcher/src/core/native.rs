@@ -57,11 +57,11 @@ pub fn translate(cfg: &LmbConfig, doc: &LmbDoc) -> Lines {
         other => other.replace('-', " "),
     };
     set("upscaler_mode", mode);
-    if let Some((_, model)) = cfg.overrides.iter().find(|(k, _)| k.trim().eq_ignore_ascii_case("LARP_DLSS_RR_PRESET")) {
-        let model = model.trim().to_ascii_lowercase();
-        if matches!(model.as_str(), "d" | "e" | "f") {
-            set("rr_preset", model);
-        }
+    // The same model as the normal engine, also where the person named none.
+    let (key, usual) = larp_launcher::frontier::RR_MODEL;
+    let model = cfg.overrides.iter().find(|(k, _)| k.trim().eq_ignore_ascii_case(key)).map_or(usual.into(), |(_, v)| v.trim().to_ascii_lowercase());
+    if matches!(model.as_str(), "d" | "e" | "f") {
+        set("rr_preset", model);
     }
     // The lighter presets turn Ray Reconstruction off with its own switch and leave its mode alone.
     let cleaned = g.rr_mode != "off" && doc.get("graphics", "ray_reconstruction").and_then(LmbValue::scalar_text).is_none_or(|v| parse_tolerant_bool(&v) != Some(false));
@@ -226,6 +226,28 @@ pub fn command(root: &Path) -> Result<Command> {
     Ok(cmd)
 }
 
+/// What the starter says when it gives up, before the reason in its own words.
+const REFUSAL: &str = "O render nativo não abriu: ";
+
+/// Why the native engine did not open, from the play log: what it means for the person, and its own words.
+pub fn refusal(log: &str) -> Option<(&'static str, String)> {
+    const KNOWN: [(&str, &str); 10] = [
+        ("another version of the game", "A sua cópia do jogo é de outra versão, e o render nativo só funciona com uma."),
+        ("Resizable BAR", "O Resizable BAR está desligado, e o render nativo precisa dele. Ligue na BIOS: Resizable BAR e Above 4G Decoding ligados, CSM desligado. Na AMD, ele se chama Smart Access Memory."),
+        ("no graphics card", "Nenhuma placa de vídeo respondeu. Atualize o driver em Diagnóstico, Instalação."),
+        ("no Direct3D 12 device", "A placa não abriu o DirectX 12. Atualize o driver em Diagnóstico, Instalação."),
+        ("lacks", "A placa ou o driver não tem tudo o que o render nativo pede. Atualize o driver em Diagnóstico, Instalação. Se continuar, esta placa só roda o motor normal."),
+        ("graphics card", "A placa de vídeo não respondeu. Atualize o driver em Diagnóstico, Instalação, e reinicie o PC."),
+        ("free on the disk", "Falta espaço no disco para preparar o render nativo."),
+        ("Visual C++", "Falta o Visual C++ da Microsoft. Instale em Diagnóstico, Instalação."),
+        ("ended while starting", "O jogo fechou enquanto abria. Crie o relatório de erros para descobrir a causa."),
+        ("Access is denied", "O Windows bloqueou um arquivo. Veja se o antivírus tirou algo da pasta do Shinka."),
+    ];
+    let why = log.lines().rev().find_map(|l| l.split_once(REFUSAL)).map(|(_, why)| why.trim().to_owned())?;
+    let plain = KNOWN.iter().find(|(said, _)| why.contains(said)).map_or("O motivo está abaixo, como o motor escreveu.", |(_, plain)| plain);
+    Some((plain, why))
+}
+
 /// Runs the game with the native engine and stays until it closes. Without `records`, it writes only what went wrong.
 pub fn run(root: &Path, records: bool, on_step: &dyn Fn(Step) -> Result<()>) -> Result<i32> {
     println!("Motor: render nativo");
@@ -260,6 +282,22 @@ mod tests {
             assert_eq!(got.get(key).map(String::as_str), Some(value), "{key}: {got:#?}");
         }
         assert!(got.values().all(|v| v != "true" && v != "false" && v != "default"), "{got:#?}");
+    }
+
+    #[test]
+    fn both_engines_use_the_same_model_of_reconstruction() {
+        assert_eq!(said("")["rr_preset"], "d");
+        assert_eq!(said("[overrides]\nLARP_DLSS_RR_PRESET = \"F\"\n")["rr_preset"], "f");
+        assert!(!said("[overrides]\nLARP_DLSS_RR_PRESET = \"auto\"\n").contains_key("rr_preset"));
+    }
+
+    #[test]
+    fn a_refusal_of_the_engine_is_said_in_plain_words() {
+        let (plain, why) = refusal("Motor: render nativo\nO render nativo não abriu: RTX runs without Resizable BAR, and the Native version needs it\noutra linha\n").unwrap();
+        assert!(plain.contains("BIOS") && why.starts_with("RTX runs"), "{plain} {why}");
+        assert!(refusal("O render nativo não abriu: Card lacks mesh shaders").unwrap().0.contains("driver"));
+        assert!(refusal("O render nativo não abriu: algo novo").unwrap().1.contains("algo novo"));
+        assert_eq!(refusal("Motor: render nativo\ntitle exited with 1"), None);
     }
 
     #[test]

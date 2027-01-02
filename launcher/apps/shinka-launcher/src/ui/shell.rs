@@ -15,6 +15,8 @@ use crate::{
         health::{self, Level},
         install::Ready,
         nvidia,
+        shaders::size,
+        update::Update,
     },
 };
 use larp_ui::{primitives::Rect, theme::Rgba};
@@ -419,6 +421,8 @@ fn modal(app: &App, c: &mut Canvas, dialog: &Dialog, open: f32) {
 
 fn message(app: &App, c: &mut Canvas, dialog: &Dialog, open: f32, live: bool) {
     type Parts<'a> = (String, Vec<(String, String, Rgba)>, Vec<(&'a str, Look, Act)>);
+    // How far something in progress is.
+    let mut share = None;
     let (title, body, buttons): Parts = match dialog {
         Dialog::Blocked(blocks) => (
             "Nada foi alterado".into(),
@@ -462,6 +466,41 @@ fn message(app: &App, c: &mut Canvas, dialog: &Dialog, open: f32, live: bool) {
             } else {
                 vec![("Já tenho o arquivo", Look::Primary, Act::Lab(crate::app::lab::LabAct::PickPackage(crate::core::setup::NEURAL.into()))), ("Ativar mesmo assim", Look::Quiet, Act::Neural), ("Fechar", Look::Quiet, Act::Close)]
             },
+        ),
+        Dialog::Update => {
+            let version = app.update.as_ref().and_then(Update::newer).unwrap_or_default();
+            if app.busy("install-update") {
+                let now = app.parcel.as_ref().map(|p| crate::ui::setup::download(p));
+                let stop = now.as_ref().is_some_and(|n| n.2 < 1.0);
+                share = Some(now.as_ref().map_or(1.0, |n| n.2));
+                (
+                    format!("Atualizando para o Shinka {version}"),
+                    vec![(String::new(), now.map_or_else(|| "Copiando e conferindo os arquivos…".into(), |n| n.1), SOFT), (String::new(), "O Shinka abre de novo sozinho quando terminar.".into(), MUTED)],
+                    if stop { vec![("Cancelar", Look::Quiet, Act::StopUpdate)] } else { Vec::new() },
+                )
+            } else {
+                let (way, how) = match &app.update {
+                    Some(Update::New { parcel: Some(p), .. }) if app.own.is_some() => (
+                        ("Atualizar agora", Look::Primary, Act::Update),
+                        format!("São {}, direto da página do projeto no GitHub. O Shinka baixa, confere, instala e abre de novo sozinho.", size(p.bytes)),
+                    ),
+                    Some(Update::New { page, .. }) => (("Abrir página", Look::Primary, Act::Web(page.clone())), "Baixe o ZIP na página e extraia por cima da pasta do Shinka.".into()),
+                    _ => (("Atualizar agora", Look::Primary, Act::Update), "Ela já está neste PC. O Shinka confere, instala e abre de novo sozinho.".into()),
+                };
+                (
+                    format!("Saiu o Shinka {version}. Quer atualizar agora?"),
+                    vec![
+                        (format!("Você usa o {}", crate::core::VERSION), how, skin::bright()),
+                        (String::new(), "Seus ajustes e jogos salvos ficam como estão. Se o motor tiver mudado, o Shinka pede para preparar a pasta uma vez, em cerca de um minuto.".into(), SOFT),
+                    ],
+                    vec![way, ("Agora não", Look::Quiet, Act::Close)],
+                )
+            }
+        }
+        Dialog::Native { plain, why } => (
+            "O render nativo não abriu".into(),
+            vec![(String::new(), (*plain).into(), SOFT), ("O que o motor disse".into(), why.chars().take(420).collect(), GOLD_HI)],
+            vec![("Abrir com o motor normal", Look::Primary, Act::PlayNormal), ("Criar relatório", Look::Quiet, Act::Report), ("Fechar", Look::Quiet, Act::Close)],
         ),
         // Two equal buttons: neither answer is pushed.
         Dialog::Records => (
@@ -522,6 +561,9 @@ fn message(app: &App, c: &mut Canvas, dialog: &Dialog, open: f32, live: bool) {
     for (head, text, _) in &body {
         h += if head.is_empty() { 0.0 } else { LABEL.line } + c.wrap_height(text, inner, BODY) + 14.0;
     }
+    if share.is_some() {
+        h += 20.0;
+    }
     h += 10.0 + 38.0 + 28.0;
     let r = Rect::new((c.w - w) * 0.5, (c.h - h) * 0.5, w, h);
     let shift = (1.0 - open) * 20.0;
@@ -540,6 +582,10 @@ fn message(app: &App, c: &mut Canvas, dialog: &Dialog, open: f32, live: bool) {
                 y += LABEL.line;
             }
             y += c.wrap(text, r.x + 30.0, y, inner, BODY, SOFT) + 14.0;
+        }
+        if let Some(share) = share {
+            widgets::meter(c, Rect::new(r.x + 30.0, y + 2.0, inner, 8.0), share);
+            y += 20.0;
         }
         button_row(c, r.x + 30.0, y + 10.0, &buttons);
     });

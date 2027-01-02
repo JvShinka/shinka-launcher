@@ -2,6 +2,18 @@
 
 As versões seguem o formato maior.menor.correção. O launcher, o motor e o formato das configurações têm números próprios: veja [docs/VERSOES.md](docs/VERSOES.md).
 
+## 1.6.1
+
+### Novo
+- **Procura atualização ao abrir**: o Shinka vê sozinho se saiu uma versão nova e pergunta se você quer atualizar. Com o seu sim, ele baixa, confere, instala e abre de novo. Ajustes e jogos salvos ficam como estão. Dá para desligar em Jogo, Instalação, no quadro Privacidade.
+- **Quando o render nativo não abre, o Shinka diz o motivo**, o que dá para fazer e oferece abrir com o motor normal.
+
+### Melhorou
+- **Asfalto molhado com menos grão e menos manchas** no motor normal com DLSS Ray Reconstruction: o modelo D agora é o padrão nos dois motores. Quem já escolheu outro modelo continua com ele.
+
+### Ainda com defeito
+- Sombras, prédios e árvores podem piscar, e o render nativo ainda mostra texturas erradas em algumas cenas.
+
 ## 1.6.0
 
 ### Novo

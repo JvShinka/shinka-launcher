@@ -125,6 +125,8 @@ pub struct Prefs {
     pub records: Option<bool>,
     /// Reads the counters of Windows once a second during a match. Needs `records` too.
     pub measure: bool,
+    /// Does not ask the repository for a newer Shinka when it opens.
+    pub no_update_check: bool,
     /// Never announces suggested changes on the home page.
     pub quiet: bool,
     /// Suggestions the user dismissed, as `key=value`.

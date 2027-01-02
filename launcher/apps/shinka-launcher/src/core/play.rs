@@ -86,6 +86,11 @@ fn apply_queue(state: &Path, root: &Path, permit: &guard::Permit) {
     }
 }
 
+/// Why the native engine did not open, when that is what the last match says.
+pub fn refusal(state: &Path) -> Option<(&'static str, String)> {
+    native::refusal(&String::from_utf8_lossy(&fs::read(log_path(state)).ok()?))
+}
+
 /// The last useful line of the play log.
 pub fn last_line(state: &Path) -> Option<String> {
     let text = fs::read(log_path(state)).ok()?;

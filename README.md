@@ -11,7 +11,7 @@ Prepara e abre no PC a sua cópia do jogo. O pacote é completo e portátil: tra
 - Instala e atualiza o que falta, quando você pede: DLSS, DirectX, Visual C++ e o driver da NVIDIA, da AMD ou da Intel, direto do fabricante.
 - Sugere gráficos para o seu PC e explica o motivo.
 - Mede as suas partidas e compara antes e depois de uma mudança.
-- Não envia dados do PC. Usa a internet quando você clica em procurar atualizações, instalar ou abrir uma página, e para perguntar ao fabricante qual é o driver mais novo da sua placa. Veja [PRIVACIDADE.md](PRIVACIDADE.md).
+- Não envia dados do PC. Usa a internet para ver, ao abrir, se saiu uma versão nova do Shinka (dá para desligar), para perguntar ao fabricante qual é o driver mais novo da sua placa e quando você clica em instalar ou abrir uma página. Veja [PRIVACIDADE.md](PRIVACIDADE.md).
 
 ## Requisitos
 
@@ -33,7 +33,7 @@ Não apague nem mude de lugar a pasta original: o jogo continua usando os arquiv
 - **Jogos salvos**: a página **Jogo > Salvos** importa de outras instalações. O arquivo de origem nunca é alterado, e o destino ganha uma cópia de segurança antes.
 - **Dois motores**: o pacote traz o motor normal e o render nativo. As opções experimentais só valem no motor normal. Não há medição que prove que um seja sempre mais rápido.
 - **DLSS (placas NVIDIA RTX)**: não vem no pacote. O Shinka [baixa e instala](#dlss).
-- **Atualizar**: feche o launcher e extraia o ZIP novo por cima da pasta antiga. Configurações e jogos salvos continuam.
+- **Atualizar**: ao abrir, o Shinka avisa se saiu uma versão nova e pergunta se quer atualizar. Com o seu sim, ele baixa, confere, instala e abre de novo. Da 1.6.0 ou anterior, feche o launcher e extraia o ZIP novo por cima da pasta antiga. Configurações e jogos salvos continuam.
 - **Remover**: os passos estão em [PRIVACIDADE.md](PRIVACIDADE.md).
 
 ## DLSS

@@ -1101,8 +1101,13 @@ fn privacy(app: &App, c: &mut Canvas, a: Rect) -> f32 {
     widgets::toggle(c, a.right(), y + 11.0, on, 21, Act::Records(!on));
     y += 26.0;
     y += c.wrap(if on { "Ligado: o uso do launcher e o desempenho das partidas ficam gravados neste PC. Nada é enviado sozinho." } else { "Desligado: o launcher não grava nada disso, e o jogo anota só avisos e erros." }, a.x, y, a.w - 90.0, BODY, SOFT) + 14.0;
+    let asks = !app.prefs.no_update_check;
+    c.text("Procurar atualizações ao abrir", a.x, y, LABEL, TEXT);
+    widgets::toggle(c, a.right(), y + 11.0, asks, 22, Act::AutoUpdates);
+    y += 26.0;
+    y += c.wrap(if asks { "Ligado: ao abrir, o Shinka pergunta ao GitHub se saiu uma versão nova. Ele só baixa depois do seu sim." } else { "Desligado: o Shinka só procura quando você clica." }, a.x, y, a.w - 90.0, BODY, SOFT) + 14.0;
     for text in [
-        "O Shinka não tem conta nem anúncios e não envia estatísticas. Ele só usa a internet quando você clica em procurar atualizações, baixar um componente ou abrir uma página.",
+        "O Shinka não tem conta nem anúncios e não envia estatísticas. Ele usa a internet para procurar atualizações, ver o driver mais novo da sua placa, baixar o que você pede e abrir páginas.",
         "Preferências, histórico de desempenho e relatórios ficam só neste PC, na pasta abaixo. Para remover o Shinka, feche-o, guarde os jogos salvos que quiser e apague a pasta dele e esta.",
     ] {
         y += c.wrap(text, a.x, y, a.w, BODY, SOFT) + 8.0;

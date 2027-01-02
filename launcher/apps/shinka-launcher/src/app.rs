@@ -268,6 +268,11 @@ pub enum Act {
     Maximize,
     CloseWindow,
     CheckUpdates,
+    /// Whether Shinka asks for a newer version when it opens.
+    AutoUpdates,
+    StopUpdate,
+    /// The native engine did not open: once more, with the normal one.
+    PlayNormal,
     /// Installs the package waiting in the folder of updates.
     Update,
     /// A page of Shinka's repository, in the browser.
@@ -359,6 +364,10 @@ pub enum Dialog {
     Dlss,
     /// The tip about DLSS 5. `ready` tells whether its file is there.
     Neural { ready: bool },
+    /// A newer Shinka. The text is read from the app, and it becomes the progress of the update.
+    Update,
+    /// Why the native engine did not open: what it means, and the engine's own words.
+    Native { plain: &'static str, why: String },
     /// Whether Shinka may record its use and the matches. Asked once, and changed on the Instalação page.
     Records,
     /// A report is ready and the person decides whether it goes to the developer.
@@ -413,7 +422,8 @@ enum Done {
     ModChanged(Result<Box<ModInventory>, anyhow::Error>),
     Saves(Vec<PathBuf>),
     SavesBackup(Result<Option<PathBuf>, anyhow::Error>, Vec<PathBuf>),
-    Update(Result<Update, String>),
+    /// The flag: nobody asked, so only a newer version is worth a word.
+    Update(Result<Update, String>, bool),
     Updated(Result<usize>),
     Report(Result<PathBuf, anyhow::Error>),
     Game(Result<i32, String>),
@@ -525,6 +535,12 @@ pub struct App {
     pub mods: Option<ModInventory>,
     pub saves: Option<Vec<PathBuf>>,
     pub update: Option<Update>,
+    /// A newer version waits for a quiet moment to be asked about.
+    offer: bool,
+    /// A picture of a download is being drawn.
+    pretend: bool,
+    /// The package on its way.
+    pub parcel: Option<Arc<first::Fetching>>,
     /// The top preset goes to the file with DLSS 5 on.
     neural: bool,
     /// The update is in place: the window gives way to the new program.
@@ -649,6 +665,9 @@ impl App {
             mods: None,
             saves: None,
             update: None,
+            offer: false,
+            pretend: false,
+            parcel: None,
             neural: false,
             restart: None,
             report: None,
@@ -721,9 +740,48 @@ impl App {
         if self.prefs.records.is_none() {
             self.dialog = Some(Dialog::Records);
         }
+        if self.own.is_some() && !self.prefs.no_update_check {
+            self.look_for_update(true);
+        }
         self.spawn("near", || {
             Done::Near(std::env::current_exe().map(|e| install::suggestions(&e)).unwrap_or_default())
         });
+    }
+
+    fn look_for_update(&mut self, alone: bool) {
+        let own = self.own.as_ref().map(|o| o.root.clone());
+        self.spawn("update", move || {
+            let client = &larp_launcher::updater::WinHttpClient;
+            let found = update::look(own.as_deref(), crate::core::VERSION, client);
+            Done::Update(found.map_err(|e| format!("{e:#}")), alone)
+        });
+    }
+
+    /// For the pictures of the pages: no question comes between them, and a download that is not there.
+    pub fn hush_update(&mut self) {
+        self.offer = false;
+    }
+    pub fn show_download(&mut self) {
+        let now = first::Fetching::default();
+        for (n, v) in [(&now.got, 88_000_000), (&now.total, 204_556_154), (&now.rate, 21_000_000)] {
+            n.store(v, std::sync::atomic::Ordering::Relaxed);
+        }
+        self.parcel = Some(Arc::new(now));
+        self.pretend = true;
+    }
+    pub fn show_nothing(&mut self) {
+        (self.parcel, self.pretend) = (None, false);
+    }
+
+    /// Asks about the newer version when nothing else is going on.
+    fn ask_update(&mut self) -> bool {
+        let choosing = self.first.as_ref().is_some_and(|f| f.stage != first::Stage::Game);
+        if !self.offer || self.dialog.is_some() || self.menu.is_some() || choosing || self.game_open() || self.start.is_some() || self.writing() {
+            return false;
+        }
+        self.offer = false;
+        self.dialog = Some(Dialog::Update);
+        true
     }
 
     /// Nothing is written unless the person agreed.
@@ -767,7 +825,7 @@ impl App {
     }
 
     pub fn busy(&self, name: &str) -> bool {
-        self.running.contains(&name)
+        self.running.contains(&name) || (self.pretend && name == "install-update")
     }
     /// A write is in flight, so nothing else may change the settings.
     pub fn writing(&self) -> bool {
@@ -943,6 +1001,7 @@ impl App {
             changed |= before != self.machine.as_ref().map(|m| m.ram_free_mib);
         }
         self.play_when_ready();
+        changed |= self.ask_update();
         if self.freed.is_some_and(|(_, until)| until <= Instant::now()) {
             self.freed = None;
             // Programs have taken back what they use by now.
@@ -1160,11 +1219,11 @@ impl App {
                     Err(e) => self.fail("A cópia não foi feita", &e),
                 }
             }
-            Done::Update(Ok(found)) => {
+            Done::Update(Ok(found), alone) => {
                 match &found {
-                    Update::New { version, .. } => self.say(Tone::Good, format!("Saiu o Shinka {version}.")),
+                    Update::New { .. } | Update::Ready(_) => self.offer = true,
+                    _ if alone => {}
                     Update::Latest => self.say(Tone::Good, "O Shinka já está na versão mais nova."),
-                    Update::Ready(version) => self.say(Tone::Good, format!("Há um Shinka {version} mais novo pronto para instalar.")),
                     Update::Unset => self.say(Tone::Info, "O Shinka ainda não sabe de onde vêm as versões novas."),
                 }
                 self.update = Some(found);
@@ -1174,8 +1233,13 @@ impl App {
                 self.log(&format!("Shinka atualizado: {}", plural(n, "arquivo trocado", "arquivos trocados")));
                 self.restart = self.own.as_ref().map(|o| o.root.join("ShinkaLauncher.exe"));
             }
+            Done::Updated(Err(_)) if self.parcel.as_ref().is_some_and(|p| p.cancel.load(std::sync::atomic::Ordering::Relaxed)) => {
+                self.say(Tone::Info, "Atualização cancelada. Nada mudou.");
+            }
             Done::Updated(Err(e)) => self.fail("O Shinka não foi atualizado", &e),
-            Done::Update(Err(e)) => self.say(Tone::Bad, format!("Não foi possível procurar atualizações: {e}")),
+            // Without internet the launcher opens as always.
+            Done::Update(Err(e), true) => self.log(&format!("Não foi possível procurar atualizações: {e}")),
+            Done::Update(Err(e), false) => self.say(Tone::Bad, format!("Não foi possível procurar atualizações: {e}")),
             Done::Report(Ok(path)) => {
                 self.say(Tone::Good, "Relatório criado.");
                 self.report = Some(path);
@@ -1190,6 +1254,10 @@ impl App {
                 self.loose = self.settings.as_ref().and_then(Settings::loose);
                 let detail = play::last_line(&self.state).map(|l| install::known_refusal(&l).unwrap_or(l)).unwrap_or_default();
                 match result {
+                    Ok(code) if code != 0 && let Some((plain, why)) = play::refusal(&self.state) => {
+                        self.log(&format!("O render nativo não abriu: {why}"));
+                        self.dialog = Some(Dialog::Native { plain, why });
+                    }
                     _ if ended == Phase::Cancelled => self.say(Tone::Info, "Início cancelado. O jogo não foi aberto."),
                     Ok(code) if ended == Phase::Failed => {
                         self.say(Tone::Bad, format!("O jogo não abriu. Nada foi perdido. Código {code}. {detail}"));
@@ -1711,21 +1779,38 @@ impl App {
             Act::Minimize => return Some(Effect::Minimize),
             Act::Maximize => return Some(Effect::Maximize),
             Act::CloseWindow => return self.close(),
-            Act::CheckUpdates => {
-                let own = self.own.as_ref().map(|o| o.root.clone());
-                self.spawn("update", move || {
-                    let client = &larp_launcher::updater::WinHttpClient;
-                    let found = update::look(own.as_deref(), crate::core::VERSION, client);
-                    Done::Update(found.map_err(|e| format!("{e:#}")))
-                });
+            Act::CheckUpdates => self.look_for_update(false),
+            Act::AutoUpdates => {
+                self.prefs.no_update_check = !self.prefs.no_update_check;
+                self.store_prefs();
+            }
+            Act::StopUpdate => {
+                if let Some(p) = &self.parcel {
+                    p.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
+            Act::PlayNormal => {
+                self.dialog = None;
+                self.prefs.native = false;
+                self.store_prefs();
+                return self.play();
             }
             Act::Update if !locked => {
                 if self.settings.as_ref().is_some_and(Settings::dirty) {
                     self.say(Tone::Bad, "Salve ou descarte as mudanças pendentes antes de atualizar.");
                 } else if let Some(root) = self.own.as_ref().map(|o| o.root.clone()) {
-                    let writable = self.prefs.writable(&root);
+                    let (writable, state, waker) = (self.prefs.writable(&root), self.state.clone(), self.waker.clone());
+                    let found = match &self.update {
+                        Some(Update::New { version, parcel: Some(parcel), .. }) => Some((version.clone(), parcel.clone())),
+                        _ => None,
+                    };
+                    let now = Arc::new(first::Fetching::default());
+                    self.parcel = found.is_some().then(|| now.clone());
                     self.spawn("install-update", move || {
-                        Done::Updated(guard::permit(&root, writable).and_then(|permit| update::install(&root, &permit)))
+                        Done::Updated(guard::permit(&root, writable).and_then(|permit| match found {
+                            Some((version, parcel)) => update::bring(&larp_launcher::updater::WinHttpClient, &root, &version, &parcel, &state, &now.cancel, &mut now.show(&waker), &permit),
+                            None => update::install(&root, &permit),
+                        }))
                     });
                 }
             }

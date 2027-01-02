@@ -152,6 +152,7 @@ fn shots(out: &Path, (w, h): (u32, u32), dpi: f32) -> Result<()> {
     app.start();
     app.settle();
     let asked = app.dialog.take();
+    app.hush_update();
     let spec = OutputSpec::new(w, h, 1);
     let save = |app: &mut App, name: &str| -> Result<()> {
         app.settle();
@@ -165,6 +166,17 @@ fn shots(out: &Path, (w, h): (u32, u32), dpi: f32) -> Result<()> {
         save(&mut app, "00-pergunta dos dados")?;
         app.act(Act::Close);
     }
+    let sample = |parcel| core::update::Update::New { version: "9.9.9".into(), page: "https://github.com/JvShinka/shinka-launcher/releases".into(), parcel };
+    let found = app.update.replace(sample(Some(core::update::Parcel::sample())));
+    app.dialog = Some(app::Dialog::Update);
+    save(&mut app, "00-atualização")?;
+    app.show_download();
+    save(&mut app, "00-atualizando")?;
+    app.show_nothing();
+    app.update = found;
+    app.dialog = Some(app::Dialog::Native { plain: "O Resizable BAR está desligado, e o render nativo precisa dele. Ligue na BIOS.", why: "GeForce RTX 3060 (LUID 0000000000011012) runs without Resizable BAR, and the Native version needs it.".into() });
+    save(&mut app, "00-nativo recusado")?;
+    app.act(Act::Close);
     app.dialog = Some(app::Dialog::Send("C:\\Exemplo\\Shinka\\launcher\\relatorios\\diagnostico-1.md".into()));
     save(&mut app, "00-enviar dados")?;
     app.act(Act::Close);

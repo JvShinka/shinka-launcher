@@ -598,7 +598,8 @@ fn api_headers_for(url: &str) -> &'static [(&'static str, &'static str)] {
 }
 
 fn zip_asset_priority(lower_name: &str) -> u8 {
-    if lower_name.contains("pdb") || lower_name.contains("symbols") {
+    // Shinka publishes its source beside the package.
+    if lower_name.contains("pdb") || lower_name.contains("symbols") || lower_name.contains("codigo-fonte") {
         return 0;
     }
     if lower_name.starts_with("larpmorebetter") || lower_name.starts_with("larp-more-better") {

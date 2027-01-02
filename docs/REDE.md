@@ -1,10 +1,11 @@
 # Mapa de rede
 
-Todas as conexões são HTTPS, pelo WinHTTP do Windows, com o certificado conferido por ele. Ao abrir o programa já preparado, nada acontece.
+Todas as conexões são HTTPS, pelo WinHTTP do Windows, com o certificado conferido por ele. Ao abrir o programa já preparado, a única conexão é a que procura uma versão nova do Shinka, e ela pode ser desligada.
 
 | Destino | Quando | O que sai | O que chega | Como é conferido | Sem internet |
 |---|---|---|---|---|---|
-| `api.github.com/repos/JvShinka/shinka-launcher/releases` | Clique em procurar atualizações | Pedido GET, sem dados do PC | Lista de versões | Tamanho limitado e formato lido com regras | Aviso, e o resto continua |
+| `api.github.com/repos/JvShinka/shinka-launcher/releases` | Ao abrir o pacote completo (dá para desligar) e no clique em procurar atualizações | Pedido GET, sem dados do PC | Lista de versões | Tamanho limitado e formato lido com regras | Ao abrir, nada aparece. No clique, um aviso |
+| `github.com/JvShinka/shinka-launcher/releases/download` | Clique em Atualizar agora | Pedido GET, em até 8 conexões | O pacote novo do Shinka | Tamanho e SHA-256 que o GitHub informa, e depois o de cada arquivo | Aviso, nada muda |
 | `github.com/JvShinka/shinka-launcher/releases` | Clique para abrir a página | Aberto no navegador | Página | Endereço fixo | O navegador avisa |
 | `github.com` (SDL 3.4.20) | Clique em Baixar e confirmação | Pedido GET | ZIP do fabricante | SHA-256 de cada arquivo usado | Aviso, nada muda |
 | `github.com/NVIDIA-RTX/Streamline` (DLSS) | Clique em Instalar ou Baixar e confirmação | Pedido GET, em até 8 conexões | ZIP da NVIDIA | SHA-256 de cada arquivo usado e assinatura | Aviso, nada muda |

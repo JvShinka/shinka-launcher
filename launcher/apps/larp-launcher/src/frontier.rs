@@ -2198,6 +2198,10 @@ pub fn move_cache(src: &Path, dst: &Path) -> Result<u64> {
 /// launches.
 ///
 /// Provide bootstrap paths and explicit user overrides. Normal settings travel via --config.
+/// The model of DLSS Ray Reconstruction used where the player names none. The engine's own
+/// choice leaves more grain on wet roads.
+pub const RR_MODEL: (&str, &str) = ("LARP_DLSS_RR_PRESET", "d");
+
 pub fn v07_env(root: &Path, cfg: &LmbConfig, host: &Host) -> Result<(Map<String>, Vec<String>)> {
     let cache_source = resolve_cache_dir(
         root,
@@ -2246,6 +2250,10 @@ pub fn v07_env(root: &Path, cfg: &LmbConfig, host: &Host) -> Result<(Map<String>
     let sm86_warning = pipeline::bootstrap_sm86_fg(root, cfg, &host.gpu, &effective, &mut out);
     let sm86 = out.get("LARP_SM86_FG").is_some_and(|value| value == "1");
     pipeline::bootstrap_mfg_unlocker(root, cfg, &host.gpu, &effective, &mut out);
+    // A choice saved by the game's own menu stands. So do the overrides below, also an empty one.
+    if !cfg.graphics.game.contains_key("rr_preset") {
+        out.insert(RR_MODEL.0.into(), RR_MODEL.1.into());
+    }
     for (key, value) in &cfg.overrides {
         let key = key.trim().to_ascii_uppercase();
         if key.is_empty()
@@ -2729,6 +2737,23 @@ mod tests {
         // Frame Warp -> MUST stay disabled even when DLL exists on disk!
         let warp = v06::Mfg::detect_with_context(root, "auto", &Map::new(), &host, false, true);
         assert!(warp.flag.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn the_reconstruction_model_is_a_default_that_every_choice_replaces() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let model = |text: &str| -> Result<Option<String>> {
+            let (vars, _) = v07_env(root.path(), &LmbConfig::parse(text)?, &Host::default())?;
+            Ok(vars.get(RR_MODEL.0).cloned())
+        };
+        assert_eq!(model("")?.as_deref(), Some("d"));
+        assert_eq!(
+            model("[overrides]\nLARP_DLSS_RR_PRESET = \"e\"\n")?.as_deref(),
+            Some("e")
+        );
+        assert_eq!(model("[overrides]\nLARP_DLSS_RR_PRESET = \"\"\n")?, None);
+        assert_eq!(model("[graphics.game]\nrr_preset = \"e\"\n")?, None);
         Ok(())
     }
 
@@ -4293,6 +4318,7 @@ fn v07_env_exports_only_paths_shader_controls_guards_and_overrides() -> Result<(
         [
             "LARP_CACHE_DIR",
             "LARP_DATA_DIR",
+            "LARP_DLSS_RR_PRESET",
             "LARP_PIPELINE_WORKERS",
             "LARP_PREWARM_TIER",
             "LARP_SHADER_REPLACE"
@@ -4309,14 +4335,14 @@ fn v07_env_exports_only_paths_shader_controls_guards_and_overrides() -> Result<(
     let (vars, _) = v07_env(root, &cfg, &host)?;
     assert_eq!(
         vars.keys().map(String::as_str).collect::<Vec<_>>(),
-        ["LARP_CACHE_DIR", "LARP_DATA_DIR"]
+        ["LARP_CACHE_DIR", "LARP_DATA_DIR", "LARP_DLSS_RR_PRESET"]
     );
     cfg.overrides.insert("LARP_HDR".into(), "1".into());
     cfg.overrides.insert("LARP_CACHE_DIR".into(), "".into());
     let (vars, _) = v07_env(root, &cfg, &host)?;
     assert_eq!(
         vars.keys().map(String::as_str).collect::<Vec<_>>(),
-        ["LARP_DATA_DIR", "LARP_HDR"]
+        ["LARP_DATA_DIR", "LARP_DLSS_RR_PRESET", "LARP_HDR"]
     );
     assert_eq!(vars["LARP_HDR"], "1");
     Ok(())

@@ -633,8 +633,52 @@ fn looking_for_updates_never_mentions_the_original_launcher() {
     // The lookup itself goes to the network and is tested with a fake one in core::update.
     assert_eq!(crate::core::update::HOME, "JvShinka/shinka-launcher");
     let page = "https://github.com/alguem/shinka/releases/tag/v1.5.0".to_owned();
-    b.app.update = Some(Update::New { version: "1.5.0".into(), page: page.clone() });
+    b.app.update = Some(Update::New { version: "1.5.0".into(), page: page.clone(), parcel: None });
     assert_eq!(b.click(Act::Web(page.clone())), Some(Effect::Web(page)));
+}
+
+#[test]
+fn a_newer_version_is_asked_about_once_nothing_else_is_going_on() {
+    let mut b = bench(true);
+    b.app.go(Page::Home);
+    let found = || Update::New { version: "9.9.9".into(), page: "https://github.com/JvShinka/shinka-launcher/releases/tag/v9.9.9".into(), parcel: None };
+    // Nobody asked: no news and no internet stay silent.
+    b.app.toast = None;
+    b.app.finish(Done::Update(Ok(Update::Latest), true));
+    b.app.finish(Done::Update(Err("sem internet".into()), true));
+    b.app.poll();
+    assert!(b.app.toast.is_none() && b.app.dialog.is_none());
+    // Another question comes first.
+    b.app.dialog = Some(Dialog::Records);
+    b.app.finish(Done::Update(Ok(found()), true));
+    b.app.poll();
+    assert_eq!(b.app.dialog, Some(Dialog::Records));
+    b.app.act(Act::Records(false));
+    b.app.poll();
+    assert_eq!(b.app.dialog, Some(Dialog::Update));
+    b.click(Act::Close);
+    b.app.poll();
+    assert_eq!(b.app.dialog, None, "the answer stands until the next time");
+    assert!(b.app.targets().iter().any(|t| matches!(t.act, Act::Web(_))), "the home page still says it");
+    // The person who looks for it gets an answer either way.
+    b.app.finish(Done::Update(Ok(Update::Latest), false));
+    assert!(b.app.toast.is_some());
+    assert!(!b.app.prefs.no_update_check);
+    b.app.act(Act::AutoUpdates);
+    assert!(Prefs::load(&b.app.state).no_update_check);
+}
+
+#[test]
+fn a_native_engine_that_does_not_open_says_why_and_offers_the_normal_one() {
+    let mut b = bench(true);
+    b.app.act(Act::Native);
+    fs::create_dir_all(&b.app.state).unwrap();
+    fs::write(play::log_path(&b.app.state), "Motor: render nativo\nO render nativo não abriu: Card lacks mesh shaders\n").unwrap();
+    b.app.finish(Done::Game(Ok(3)));
+    b.app.settle();
+    assert!(matches!(&b.app.dialog, Some(Dialog::Native { why, .. }) if why == "Card lacks mesh shaders"), "{:?}", b.app.dialog);
+    b.app.frame(SPEC, 1.0);
+    assert!(b.app.targets().iter().any(|t| t.act == Act::PlayNormal) && b.app.targets().iter().any(|t| t.act == Act::Report));
 }
 
 #[test]

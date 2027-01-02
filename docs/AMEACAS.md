@@ -4,7 +4,7 @@ Vale para o launcher deste repositório. O jogo e as bibliotecas dos fabricantes
 
 | Risco | Como poderia acontecer | O que o programa faz | O que ainda resta |
 |---|---|---|---|
-| Atualização falsa | Alguém troca o arquivo no caminho ou na página | O launcher não baixa a versão nova: só avisa e abre a página de versões. De uma pasta local, cada arquivo é conferido por SHA-256 e a versão anterior fica guardada | Sem assinatura digital, quem controlar a conta do repositório pode publicar outra coisa |
+| Atualização falsa | Alguém troca o arquivo no caminho ou na página | O launcher só baixa depois do sim, só do repositório do projeto e por HTTPS. Confere o SHA-256 do ZIP e o de cada arquivo antes de trocar qualquer um, e a versão anterior fica guardada | Sem assinatura digital, quem controlar a conta do repositório pode publicar outra coisa |
 | Biblioteca trocada | Uma DLL maliciosa na pasta do jogo | Componentes conferidos por SHA-256 na página Diagnóstico | A conferência avisa, mas não impede uma troca feita depois dela |
 | ZIP malicioso | Caminhos como `..\..\arquivo` | Caminhos conferidos, só arquivos esperados são tirados do ZIP, tamanho limitado | — |
 | Mod malicioso | Uma DLL ou script de mod | Mods são escolha de quem joga e aparecem na página Mods | Um mod com DLL roda com as permissões do usuário |

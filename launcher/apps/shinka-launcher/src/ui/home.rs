@@ -486,8 +486,14 @@ fn notices(app: &App) -> Vec<Notice> {
             add(Tint::Advice, "Atualização pronta", &format!("Um Shinka {version} mais novo está na pasta de atualizações. Seus ajustes e jogos salvos ficam como estão."), Some(("Atualizar agora", Act::Update)));
         }
     }
-    if let Some(Update::New { version, page }) = &app.update {
-        add(Tint::Advice, "Atualização disponível", &format!("Saiu o Shinka {version}. Você usa o {VERSION}."), Some(("Abrir página", Act::Web(page.clone()))));
+    if let Some(Update::New { version, page, parcel }) = &app.update {
+        if app.busy("install-update") {
+            let now = app.parcel.as_ref().map_or_else(String::new, |p| crate::ui::setup::download(p).1);
+            add(Tint::Advice, "Atualizando o Shinka", &now, Some(("Cancelar", Act::StopUpdate)));
+        } else {
+            let way = if parcel.is_some() && app.own.is_some() { ("Atualizar agora", Act::Update) } else { ("Abrir página", Act::Web(page.clone())) };
+            add(Tint::Advice, "Atualização disponível", &format!("Saiu o Shinka {version}. Você usa o {VERSION}."), Some(way));
+        }
     }
     let checked = app.health_lines();
     let mut calm = None;
